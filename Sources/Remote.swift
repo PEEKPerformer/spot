@@ -222,6 +222,13 @@ final class Remote: ObservableObject {
         }
         hid.onEvent = { [unowned self] feat, fn, data in self.event(feat, fn, data) }
         hid.onReport = { [unowned self] bytes in self.report(bytes) }
+        // The remote drops its Bluetooth link after about five idle minutes. A ping a
+        // minute while Spot is in control keeps the link in use.
+        let ping = Timer(timeInterval: 45, repeats: true) { [weak self] _ in
+            guard let self = self, self.owned, self.connected else { return }
+            self.hid.send(0, 1, [0, 0, 0x5A])
+        }
+        RunLoop.main.add(ping, forMode: .common)
         if hid.connected { DispatchQueue.main.async { self.connect() } }
     }
 
@@ -456,7 +463,19 @@ enum OptionsPlus {
     private static let marker = cacheDir.appendingPathComponent("\(appLabel).stopped-options")
 
     static var installed: Bool { FileManager.default.fileExists(atPath: plist) }
-    static var running: Bool { launchctl(["print", "gui/\(getuid())/\(job)"]) == 0 }
+    /// Whether the agent process exists. This looks at the process table instead of asking
+    /// launchctl, because waiting on a child process spins the run loop, and this is read
+    /// from inside SwiftUI view updates, where that crashes.
+    static var running: Bool {
+        var pids = [pid_t](repeating: 0, count: 8192)
+        let n = proc_listallpids(&pids, Int32(MemoryLayout<pid_t>.size * pids.count))
+        guard n > 0 else { return false }
+        var path = [CChar](repeating: 0, count: Int(MAXPATHLEN) * 4)
+        for pid in pids.prefix(Int(n)) where pid > 0 {
+            if proc_pidpath(pid, &path, UInt32(path.count)) > 0, String(cString: path).hasSuffix("/logioptionsplus_agent") { return true }
+        }
+        return false
+    }
     /// True when Spot stopped the agent and still owes it a restart.
     static var stoppedByUs: Bool { FileManager.default.fileExists(atPath: marker.path) }
 
