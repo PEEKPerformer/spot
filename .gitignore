@@ -1,0 +1,6 @@
+.venv/
+Spot.app/
+spot
+__pycache__/
+signing/
+.DS_Store

@@ -1,0 +1,615 @@
+// The menu-bar app: wires the remote, the clock, the overlay and the settings together.
+
+import AppKit
+import Carbon.HIToolbox
+import Combine
+import IOKit.hid
+import IOKit.pwr_mgt
+import SwiftUI
+
+final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppActions {
+    let store = Store.shared
+    let remote = Remote()
+    let session = Session()
+    let cursor = CursorHider()
+    let overlay = Overlay()
+    let hud = HUD()
+    let figma = FigmaWatcher()
+
+    private var item: NSStatusItem!
+    private var settingsWindow: NSWindow?
+    private var bag = Set<AnyCancellable>()
+    private var signals: [DispatchSourceSignal] = []
+    private var cursorBefore = false
+    private var awake: IOPMAssertionID = 0
+    private var lastToggle = Date.distantPast
+    private var armedHold = false
+    private var taking = false
+    private var askedForAccessibility = false
+    private var mouseMonitor: Any?
+    private var lastMouse = Date.distantPast
+    /// In a session: keep the cursor hidden except while the mouse or trackpad is in use.
+    private var autoHide = false
+    /// Log every button event. On while the app is young; turn off with SPOT_QUIET=1.
+    private let verbose = ProcessInfo.processInfo.environment["SPOT_QUIET"] == nil
+    private var appliedNav = false
+    private var tilt = 0
+    private var lastVolume = Date.distantPast
+    private var askedForAccess = false
+    private var demo: Timer?
+
+    // MARK: launch
+
+    func applicationDidFinishLaunching(_ note: Notification) {
+        item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        item.button?.font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
+        item.button?.imagePosition = .imageLeading
+        let menu = NSMenu()
+        menu.delegate = self
+        item.menu = menu
+
+        // A crash mid-talk must not leave Options+ off for good.
+        if store.settings.ownership != .always { OptionsPlus.restore() }
+
+        overlay.apply(store.settings)
+        remote.strength = UInt8(store.settings.buzzStrength)
+        session.onBuzz = { [unowned self] in self.remote.buzz($0) }
+        wireRemote()
+
+        store.$settings.receive(on: DispatchQueue.main).sink { [unowned self] _ in self.settingsChanged() }.store(in: &bag)
+        remote.$connected.receive(on: DispatchQueue.main).sink { [unowned self] _ in self.refresh() }.store(in: &bag)
+        // Keep the screen feed warm only while Spot is driving the remote.
+        remote.$owned.receive(on: DispatchQueue.main).sink { [unowned self] owned in self.overlay.live = owned }.store(in: &bag)
+        overlay.onNeedsScreenAccess = { [unowned self] in
+            log("zoom needs Screen Recording permission, using the spotlight instead")
+            if self.session.active { self.session.notice = "Zoom needs Screen Recording: see Settings, Pointer" }
+        }
+
+        figma.$slide.combineLatest(figma.$total).receive(on: DispatchQueue.main)
+            .sink { [unowned self] slide, total in
+                if self.verbose, self.session.active, slide != self.session.slide {
+                    log("figma: " + (slide.map { "slide \($0)" + (total.map { " of \($0)" } ?? "") } ?? "no slide"))
+                }
+                self.session.setSlide(slide, total: total)
+            }.store(in: &bag)
+        figma.start()
+
+        registerHotKeys()
+        NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [unowned self] _ in
+            if self.session.active { self.showHUD() }
+        }
+        DistributedNotificationCenter.default().addObserver(
+            self, selector: #selector(command(_:)), name: Notification.Name("\(appLabel).cmd"),
+            object: nil, suspensionBehavior: .deliverImmediately)
+
+        every(0.5) { [unowned self] in
+            if self.autoHide && !self.cursor.hidden && Date().timeIntervalSince(self.lastMouse) > 2.5 { self.cursor.set(true) }
+            self.cursor.reassert()
+            self.refresh()
+        }
+        every(600) { [unowned self] in self.remote.readBattery() }
+        every(20) { [unowned self] in self.guardOwnership() }
+        every(3) { [unowned self] in self.checkAccess() }
+
+        for sig in [SIGINT, SIGTERM] {
+            signal(sig, SIG_IGN)
+            let src = DispatchSource.makeSignalSource(signal: sig, queue: .main)
+            src.setEventHandler { [unowned self] in self.cleanUp(); exit(0) }
+            src.resume()
+            signals.append(src)
+        }
+        updateOwnership()
+        refresh()
+        log("Spot started")
+    }
+
+    func applicationWillTerminate(_ note: Notification) { cleanUp() }
+
+    /// Opening Spot again (Finder, Spotlight search, the Dock) shows the settings window.
+    /// That is the way in when a menu-bar manager is hiding the icon.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        openSettings()
+        return true
+    }
+
+    private func every(_ seconds: TimeInterval, _ body: @escaping () -> Void) {
+        let t = Timer(timeInterval: seconds, repeats: true) { _ in body() }
+        RunLoop.main.add(t, forMode: .common)
+    }
+
+    /// Put everything back: cursor, sleep, the remote's routing, Options+.
+    private func cleanUp() {
+        if session.active { stopSession() }
+        cursor.set(false)
+        try? "visible".write(to: stateURL, atomically: true, encoding: .utf8)
+        if remote.owned { remote.setOwned(false) }
+        OptionsPlus.restore()
+        log("Spot stopped")
+    }
+
+    // Opening a device that is also a keyboard needs Input Monitoring. A grant only takes
+    // effect in a fresh process, so exit once it lands and let launchd start us again.
+    private func checkAccess() {
+        guard !remote.connected, remote.hid.openStatus != kIOReturnSuccess else { return }
+        remote.needsPermission = true
+        if IOHIDCheckAccess(kIOHIDRequestTypeListenEvent) == kIOHIDAccessTypeGranted {
+            // At most once every five minutes, so a grant that somehow does not help cannot loop.
+            let marker = cacheDir.appendingPathComponent("\(appLabel).restarted")
+            let last = (try? marker.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+            guard ProcessInfo.processInfo.environment["XPC_SERVICE_NAME"] == appLabel,
+                  last.map({ Date().timeIntervalSince($0) > 300 }) ?? true else { return }
+            FileManager.default.createFile(atPath: marker.path, contents: nil)
+            log("Input Monitoring granted, restarting to pick it up")
+            cleanUp()
+            exit(75)
+        } else if !askedForAccess {
+            askedForAccess = true
+            log("waiting for Input Monitoring permission (System Settings > Privacy & Security)")
+            IOHIDRequestAccess(kIOHIDRequestTypeListenEvent)
+        }
+    }
+
+    // MARK: remote
+
+    private func wireRemote() {
+        remote.onClick = { [unowned self] b in
+            if self.verbose { log("\(b.rawValue) click") }
+            if self.overlay.blackedOut { self.overlay.setBlackout(false) }
+            self.overlay.dismissZoom()
+            if b == .next { self.session.advance() } else { self.session.retreat() }
+            // Figma has just changed slide; read the new number now and once more when it has settled.
+            self.figma.poke()
+            self.figma.poke(after: 0.6)
+            if self.remote.navDiverted, let codes = self.store.settings.navKeys.codes {
+                self.postKey(b == .next ? codes.0 : codes.1)
+            }
+        }
+        remote.onHold = { [unowned self] b, down in
+            if self.verbose { log("\(b.rawValue) hold \(down ? "down" : "up")") }
+            switch b {
+            case .pointer:
+                if down { self.overlay.pointerDown() } else { self.overlay.pointerUp() }
+            case .next, .back:
+                // While armed, holding Next starts the clock without moving the slides.
+                if b == .next && down && self.session.active && !self.session.running && self.session.elapsed == 0 {
+                    self.armedHold = true
+                    self.session.startClock()
+                    return
+                }
+                if b == .next && !down && self.armedHold {
+                    self.armedHold = false
+                    return
+                }
+                self.perform(b == .next ? self.store.settings.holdNext : self.store.settings.holdBack, down)
+            }
+        }
+        remote.onMotion = { [unowned self] b, dx, dy in
+            if b == .pointer {
+                self.overlay.move(dx, dy)
+                return
+            }
+            guard !self.armedHold else { return }
+            switch b == .next ? self.store.settings.holdNext : self.store.settings.holdBack {
+            case .draw: self.overlay.move(dx, dy)
+            case .volume: self.tiltVolume(dy)
+            default: break
+            }
+        }
+        remote.onDouble = { [unowned self] in
+            if self.verbose { log("pointer double-click") }
+            switch self.store.settings.doubleClick {
+            case .none: break
+            case .cyclePointer: self.overlay.cycleMode()
+            case .blackout: self.overlay.setBlackout(!self.overlay.blackedOut)
+            case .toggleCursor: self.toggleCursor("remote")
+            case .pinZoom: self.overlay.togglePin(.lens)
+            case .pinFull: self.overlay.togglePin(.zoom)
+            }
+        }
+    }
+
+    private func perform(_ action: HoldAction, _ down: Bool) {
+        switch action {
+        case .none: break
+        case .draw: if down { overlay.inkDown() } else { overlay.inkUp() }
+        case .blackout: if down { overlay.setBlackout(!overlay.blackedOut) }
+        case .toggleCursor: if down { toggleCursor("remote") }
+        case .volume: if down { tilt = 0 }
+        case .clock: if down { session.toggleClock() }
+        case .pinZoom: if down { overlay.togglePin(.lens) }
+        case .pinFull: if down { overlay.togglePin(.zoom) }
+        case .cyclePointer: if down { overlay.cycleMode() }
+        }
+    }
+
+    /// Tilting up while holding raises the volume, down lowers it.
+    private func tiltVolume(_ dy: Int) {
+        tilt -= dy
+        guard abs(tilt) >= 50, Date().timeIntervalSince(lastVolume) > 0.08 else { return }
+        let change = tilt / 50 * 3
+        tilt %= 50
+        lastVolume = Date()
+        NSAppleScript(source: "set volume output volume ((output volume of (get volume settings)) + \(change))")?
+            .executeAndReturnError(nil)
+    }
+
+    private func postKey(_ code: CGKeyCode) {
+        guard AXIsProcessTrusted() else {
+            AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary)
+            return
+        }
+        for down in [true, false] {
+            CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: down)?.post(tap: .cghidEventTap)
+        }
+    }
+
+    // MARK: ownership
+
+    private var shouldOwn: Bool {
+        switch store.settings.ownership {
+        case .always: return true
+        case .presenting: return session.active
+        case .never: return false
+        }
+    }
+
+    private func updateOwnership() {
+        let own = shouldOwn
+        let nav = own && store.settings.navKeys != .native
+        remote.navDiverted = nav
+        if own && !remote.owned {
+            guard !taking else { appliedNav = nav; return }
+            taking = true
+            if session.active && OptionsPlus.running { session.notice = "Taking over the remote from Logi Options+…" }
+            OptionsPlus.stop { [weak self] in
+                guard let self = self else { return }
+                self.taking = false
+                guard self.shouldOwn else { OptionsPlus.restore(); return }
+                self.remote.setOwned(true)
+                if self.session.active { self.session.notice = self.session.armed ? Session.armedNotice : "" }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2) { self.remote.verify() }
+            }
+        } else if !own && remote.owned {
+            remote.setOwned(false)
+            OptionsPlus.restore()
+        } else if own && nav != appliedNav {
+            remote.apply()
+        }
+        appliedNav = nav
+    }
+
+    /// Options+ can come back on its own (login, its settings app being opened). While Spot
+    /// is meant to be in control, stop it again and rewrite the routing.
+    private func guardOwnership() {
+        guard shouldOwn, !taking else { return }
+        if OptionsPlus.installed && OptionsPlus.running {
+            log("Logi Options+ is running again, stopping it")
+            taking = true
+            OptionsPlus.stop { [weak self] in
+                guard let self = self else { return }
+                self.taking = false
+                if self.shouldOwn { self.remote.apply() } else { OptionsPlus.restore() }
+            }
+        } else {
+            remote.verify()
+        }
+    }
+
+    private func settingsChanged() {
+        let s = store.settings
+        overlay.apply(s)
+        remote.strength = UInt8(min(max(s.buzzStrength, 0), 255))
+        if s.navKeys != .native && !AXIsProcessTrusted() {
+            AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary)
+        }
+        updateOwnership()
+        if session.active { showHUD() }
+        refresh()
+    }
+
+    // MARK: sessions
+
+    func startSession(_ mode: Session.Mode) {
+        guard !session.active else { return }
+        let s = store.settings
+        session.start(mode, talk: store.selectedTalk, armed: s.armedStart)
+        armedHold = false
+        cursorBefore = cursor.hidden
+        if s.hideCursor {
+            cursor.set(true)
+            autoHide = s.revealOnMouse
+            mouseMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged]) { [weak self] _ in
+                guard let self = self else { return }
+                // The remote never moves the system cursor while Spot controls it, so any
+                // movement here is the real mouse or trackpad.
+                self.lastMouse = Date()
+                if self.autoHide && self.cursor.hidden { self.cursor.set(false) }
+            }
+        }
+        if s.keepAwake {
+            IOPMAssertionCreateWithName(kIOPMAssertionTypePreventUserIdleDisplaySleep as CFString,
+                                        IOPMAssertionLevel(kIOPMAssertionLevelOn), "Spot is presenting" as CFString, &awake)
+        }
+        runShortcut(s.startShortcut)
+        figma.interval = 0.4
+        if !figma.trusted && !askedForAccessibility {
+            askedForAccessibility = true
+            session.notice = "Figma slide tracking is off: see Settings, Talks"
+        }
+        showHUD()
+        updateOwnership()
+        refresh()
+    }
+
+    func stopSession() {
+        guard session.active else { return }
+        let mode = session.mode
+        let record = session.stop()
+        demo?.invalidate()
+        overlay.reset()
+        hud.hide()
+        if let m = mouseMonitor { NSEvent.removeMonitor(m) }
+        mouseMonitor = nil
+        autoHide = false
+        cursor.set(cursorBefore)
+        if awake != 0 {
+            IOPMAssertionRelease(awake)
+            awake = 0
+        }
+        runShortcut(store.settings.stopShortcut)
+        figma.interval = 2
+        store.lastRun = record
+        if mode == .rehearsing && !record.steps.isEmpty { saveRehearsal(record) }
+        updateOwnership()
+        refresh()
+    }
+
+    private func saveRehearsal(_ run: RunRecord) {
+        var talk = store.selectedTalk ?? {
+            let f = DateFormatter()
+            f.dateFormat = "MMM d, h:mm a"
+            var t = Talk()
+            t.name = "Talk, \(f.string(from: Date()))"
+            t.targetMinutes = max(1, (run.duration / 60).rounded(.up))
+            return t
+        }()
+        talk.steps = run.steps
+        talk.rehearsedDuration = run.duration
+        talk.rehearsedBySlide = run.bySlide
+        store.update(talk)
+        store.settings.selectedTalk = talk.id
+        log("rehearsal saved to \"\(talk.name)\": \(run.steps.count) \(run.bySlide ? "slide changes" : "presses") in \(mmss(run.duration))")
+        openSettings()
+    }
+
+    private func showHUD() {
+        let s = store.settings
+        guard s.showHUD else { hud.hide(); return }
+        if let screen = Screens.presenter(s.audienceScreen) {
+            hud.show(on: screen, session: session, remote: remote)
+        } else if s.hudOnSingleScreen, let screen = Screens.audience(s.audienceScreen) {
+            hud.show(on: screen, session: session, remote: remote)
+        } else {
+            hud.hide()
+        }
+    }
+
+    private func runShortcut(_ name: String) {
+        let name = name.trimmingCharacters(in: .whitespaces)
+        guard !name.isEmpty else { return }
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/shortcuts")
+        p.arguments = ["run", name]
+        try? p.run()
+    }
+
+    // MARK: cursor
+
+    func toggleCursor(_ source: String) {
+        // The remote and a keystroke Options+ sends for the same press can both land here.
+        guard Date().timeIntervalSince(lastToggle) > 0.4 else { return }
+        setCursorHidden(!cursor.hidden, source)
+    }
+
+    func setCursorHidden(_ hide: Bool, _ source: String) {
+        lastToggle = Date()
+        // A manual choice during a session sticks: shown stays shown, hidden goes back to automatic.
+        if session.active { autoHide = hide && store.settings.hideCursor && store.settings.revealOnMouse }
+        guard hide != cursor.hidden else { return }
+        cursor.set(hide)
+        log("cursor \(hide ? "hidden" : "shown") (\(source))")
+        refresh()
+        remote.buzz(hide ? .tick : .double)
+    }
+
+    // MARK: AppActions
+
+    func testBuzz() { remote.buzz(.long) }
+
+    /// Draw a figure of eight with the pointer so a setting can be judged without the remote.
+    func demoPointer() {
+        demo?.invalidate()
+        overlay.pointerDown()
+        let begin = Date()
+        let t = Timer(timeInterval: 0.01, repeats: true) { [weak self] timer in
+            guard let self = self else { return }
+            let e = Date().timeIntervalSince(begin)
+            if e > 3 {
+                timer.invalidate()
+                self.overlay.pointerUp(sync: false)
+                return
+            }
+            let a = e * 2 * .pi / 1.5
+            self.overlay.move(Int((cos(a) * 9).rounded()), Int((cos(2 * a) * 7).rounded()))
+        }
+        RunLoop.main.add(t, forMode: .common)
+        demo = t
+    }
+
+    // MARK: menu
+
+    private func refresh() {
+        let name: String
+        switch session.mode {
+        case .presenting: name = "play.rectangle.fill"
+        case .rehearsing: name = "record.circle"
+        case .idle: name = cursor.hidden ? "cursorarrow.slash" : "cursorarrow.rays"
+        }
+        if let img = NSImage(systemSymbolName: name, accessibilityDescription: "Spot") {
+            img.isTemplate = true
+            item.button?.image = img
+        }
+        var title = ""
+        if session.active && store.settings.menuBarTimer {
+            if let left = session.remaining {
+                title = left >= 0 ? " " + mmss(left) : " +" + mmss(left)
+            } else {
+                title = " " + mmss(session.elapsed)
+            }
+        }
+        if item.button?.title != title { item.button?.title = title }
+        try? (cursor.hidden ? "hidden" : "visible").write(to: stateURL, atomically: true, encoding: .utf8)
+    }
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        menu.removeAllItems()
+        func add(_ title: String, _ action: Selector?, _ key: String = "", _ mods: NSEvent.ModifierFlags = []) -> NSMenuItem {
+            let i = menu.addItem(withTitle: title, action: action, keyEquivalent: key)
+            i.keyEquivalentModifierMask = mods
+            i.target = self
+            return i
+        }
+        if session.mode == .rehearsing {
+            _ = add("Finish Rehearsal (\(mmss(session.elapsed)))", #selector(menuStop))
+        } else {
+            _ = add(session.active ? "Stop Presenting (\(mmss(session.elapsed)))" : "Start Presenting",
+                    #selector(menuPresent), "p", [.control, .option])
+            if !session.active { _ = add("Rehearse", #selector(menuRehearse)) }
+        }
+        if session.active, let line = Optional(session.paceText), !line.isEmpty {
+            menu.addItem(withTitle: line, action: nil, keyEquivalent: "")
+        }
+
+        let talks = NSMenu()
+        let none = talks.addItem(withTitle: "No talk (just a clock)", action: #selector(menuTalk(_:)), keyEquivalent: "")
+        none.target = self
+        none.state = store.selectedTalk == nil ? .on : .off
+        for t in store.talks {
+            let i = talks.addItem(withTitle: "\(t.name)  (\(mmss(t.target))\(t.hasRehearsal ? ", rehearsed" : ""))",
+                                  action: #selector(menuTalk(_:)), keyEquivalent: "")
+            i.target = self
+            i.representedObject = t.id
+            i.state = t.id == store.settings.selectedTalk ? .on : .off
+        }
+        let talkItem = menu.addItem(withTitle: "Talk: \(store.selectedTalk?.name ?? "none")", action: nil, keyEquivalent: "")
+        talkItem.submenu = talks
+        talkItem.isEnabled = !session.active
+
+        menu.addItem(.separator())
+        let styles = NSMenu()
+        for m in PointerMode.allCases {
+            let i = styles.addItem(withTitle: m.title, action: #selector(menuStyle(_:)), keyEquivalent: "")
+            i.target = self
+            i.representedObject = m.rawValue
+            i.state = m == store.settings.pointerMode ? .on : .off
+        }
+        menu.addItem(withTitle: "Pointer", action: nil, keyEquivalent: "").submenu = styles
+        _ = add(cursor.hidden ? "Show Cursor" : "Hide Cursor", #selector(menuCursor), "c", [.control, .option])
+
+        menu.addItem(.separator())
+        let status: String
+        if remote.connected {
+            status = "Spotlight: " + (remote.battery.map { "\($0)%" } ?? "connected") + (remote.owned ? ", controlled by Spot" : "")
+        } else if remote.needsPermission {
+            status = "Spotlight: needs Input Monitoring"
+        } else {
+            status = "Spotlight: not connected"
+        }
+        menu.addItem(withTitle: status, action: nil, keyEquivalent: "")
+        if let s = figma.slide {
+            menu.addItem(withTitle: "Figma: slide \(s)" + (figma.total.map { " of \($0)" } ?? ""), action: nil, keyEquivalent: "")
+        } else if !figma.trusted {
+            menu.addItem(withTitle: "Figma: needs Accessibility", action: nil, keyEquivalent: "")
+        }
+        _ = add("Settings…", #selector(menuSettings), ",", [.command])
+        menu.addItem(.separator())
+        _ = add("Quit Spot", #selector(menuQuit), "q", [.command])
+    }
+
+    @objc private func menuPresent() { if session.active { stopSession() } else { startSession(.presenting) } }
+    @objc private func menuRehearse() { startSession(.rehearsing) }
+    @objc private func menuStop() { stopSession() }
+    @objc private func menuCursor() { toggleCursor("menu") }
+    @objc private func menuSettings() { openSettings() }
+    @objc private func menuTalk(_ sender: NSMenuItem) { store.settings.selectedTalk = sender.representedObject as? UUID }
+    @objc private func menuStyle(_ sender: NSMenuItem) {
+        if let raw = sender.representedObject as? String, let m = PointerMode(rawValue: raw) { store.settings.pointerMode = m }
+    }
+
+    @objc private func menuQuit() {
+        cleanUp()
+        // Under launchd the job restarts on exit; unloading it is what actually quits.
+        if ProcessInfo.processInfo.environment["XPC_SERVICE_NAME"] == appLabel {
+            OptionsPlus.launchctl(["bootout", "gui/\(getuid())/\(appLabel)"])
+        }
+        exit(0)
+    }
+
+    func openSettings(tab: Int = 0) {
+        if settingsWindow == nil {
+            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 660, height: 640),
+                             styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
+            w.title = "Spot"
+            w.isReleasedWhenClosed = false
+            w.center()
+            settingsWindow = w
+        }
+        settingsWindow?.contentView = NSHostingView(
+            rootView: SettingsView(store: store, session: session, remote: remote, figma: figma, actions: self, tab: tab))
+        NSApp.activate(ignoringOtherApps: true)
+        settingsWindow?.makeKeyAndOrderFront(nil)
+    }
+
+    // MARK: commands and hot keys
+
+    @objc private func command(_ note: Notification) {
+        let parts = ((note.object as? String) ?? "").split(separator: " ").map(String.init)
+        guard let verb = parts.first else { return }
+        switch verb {
+        case "cursor.hide": setCursorHidden(true, "command")
+        case "cursor.show": setCursorHidden(false, "command")
+        case "cursor.toggle": setCursorHidden(!cursor.hidden, "command")
+        case "present.start": startSession(.presenting)
+        case "rehearse.start": startSession(.rehearsing)
+        case "present.stop", "rehearse.stop": stopSession()
+        case "settings": openSettings(tab: parts.count > 1 ? Int(parts[1]) ?? 0 : 0)
+        case "settings.close": settingsWindow?.orderOut(nil)
+        case "demo": demoPointer()
+        case "where":
+            let w = item.button?.window
+            log("overlay: \(overlay.debugState)")
+            log("menu-bar item: visible=\(item.isVisible) frame=\(w.map { NSStringFromRect($0.frame) } ?? "none") screen=\(w?.screen?.localizedName ?? "none") onscreen=\(w?.occlusionState.contains(.visible) ?? false)")
+        case "sim": if parts.count > 1 { remote.simulate(parts[1], parts.dropFirst(2).compactMap { Int($0) }) }
+        case "quit": menuQuit()
+        default: log("unknown command \(verb)")
+        }
+    }
+
+    private func registerHotKeys() {
+        var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+        InstallEventHandler(GetApplicationEventTarget(), { _, event, ctx in
+            var id = EventHotKeyID()
+            GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID),
+                              nil, MemoryLayout<EventHotKeyID>.size, nil, &id)
+            let me = Unmanaged<AppController>.fromOpaque(ctx!).takeUnretainedValue()
+            if id.id == 1 { me.toggleCursor("hotkey") } else { me.menuPresent() }
+            return noErr
+        }, 1, &spec, Unmanaged.passUnretained(self).toOpaque(), nil)
+        for (n, code) in [(UInt32(1), kVK_ANSI_C), (UInt32(2), kVK_ANSI_P)] {
+            var ref: EventHotKeyRef?
+            let st = RegisterEventHotKey(UInt32(code), UInt32(controlKey | optionKey),
+                                         EventHotKeyID(signature: 0x53504F54, id: n), GetApplicationEventTarget(), 0, &ref)
+            if st != noErr { log("could not register hot key \(n) (status \(st))") }
+        }
+    }
+}

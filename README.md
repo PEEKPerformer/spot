@@ -1,0 +1,107 @@
+# Spot
+
+A menu-bar app for macOS that replaces Logi Options+ for the Logitech Spotlight presentation
+remote. It paces a talk against the slide you are on, buzzes the remote when you fall behind,
+and draws its own pointer, zoom and ink over the slides.
+
+## What it does
+
+- **Pacing.** Spot reads the current slide number from the Figma desktop app. Give a talk a
+  length and a last slide, and the clock panel shows how far ahead or behind you are. The
+  remote buzzes when you fall behind, and again at the minutes-left marks you choose.
+- **Pointer.** Hold the top button for a laser dot, spotlight, ring, zoom lens or full-screen
+  zoom. The pointer is drawn in an overlay, so the system cursor never moves.
+- **Zoom.** Double-click the top button to switch the zoom lens on with no button held. Hold
+  the top button to move it. The zoom shows live video of the screen.
+- **Ink and blackout.** Hold Next and move to draw. Hold Back to black out the screen.
+- **Cursor.** The cursor is hidden while you present. It comes back while you use the mouse
+  or trackpad.
+- **Clock panel.** Elapsed time, time left, slide and pace, on the screen the audience does
+  not see. It is excluded from screen sharing.
+
+Next and Back stay in the remote's built-in arrow-key mode, so slides advance even if Spot is
+not running.
+
+## Requirements
+
+- macOS 13 or later, with the Xcode command-line tools
+- A Logitech Spotlight paired over Bluetooth (USB receiver mode is not supported)
+- The Figma desktop app, for slide-based pacing. Other apps fall back to counting presses of
+  Next, paced against a rehearsal.
+
+## Install
+
+```sh
+./build.sh
+./spot install
+```
+
+`build.sh` compiles `Spot.app` and signs it with a local self-signed identity. It creates that
+identity on the first run (see `make-identity.sh`). `spot install` adds a LaunchAgent so Spot
+starts at login.
+
+Spot asks for three permissions as it needs them:
+
+| Permission | Needed for |
+|------------|------------|
+| Input Monitoring | Talking to the remote |
+| Accessibility | Reading the slide number from Figma |
+| Screen Recording | The two zoom styles |
+
+Recent macOS versions list Accessibility under a pane titled "Device Control and Data Access".
+
+## Usage
+
+Press Ctrl+Option+P to start or stop presenting. Press Ctrl+Option+C to show or hide the
+cursor. Everything else is in the menu-bar icon and its Settings window. If a menu-bar manager
+hides the icon, open `Spot.app` again to bring up Settings.
+
+On the remote, during a session:
+
+| Action | Result |
+|--------|--------|
+| Hold Next for 2 seconds | Start the clock |
+| Tap Next or Back | Change slide |
+| Hold the top button | Pointer |
+| Double-click the top button | Zoom lens on or off |
+| Hold Next and move | Draw |
+| Hold Back | Blackout on or off |
+
+The same binary is a command line for the running app:
+
+```sh
+./spot status                 # app, Options+ and remote state
+./spot present start          # or: stop
+./spot rehearse start         # record a rehearsal; stop saves it
+./spot settings               # open the Settings window
+./spot buzz 3                 # vibrate the remote
+./spot sim pointer.down       # feed a fake button event, for testing
+./spot uninstall
+```
+
+The log is `~/Library/Logs/spot.log`. Settings and talks are in
+`~/Library/Application Support/Spot/`.
+
+## How it shares the remote with Logi Options+
+
+Options+ cannot ignore a single device, and button events do not reach a second program
+reliably while it runs. So Spot stops the Options+ agent when a session starts and starts it
+again when the session ends. Options+ features for other Logitech devices pause during a
+session. Taking over takes about 5 seconds.
+
+## Source layout
+
+| File | Content |
+|------|---------|
+| `Sources/Remote.swift` | HID++ 2.0 transport, button and motion events, vibration, cursor hiding, Options+ start and stop |
+| `Sources/Figma.swift` | Reads the slide number from Figma through the accessibility tree |
+| `Sources/Session.swift` | The clock, the pacing plan, buzz cues |
+| `Sources/Overlay.swift` | Pointer styles, zoom, ink, blackout, screen capture |
+| `Sources/Views.swift` | Clock panel and Settings window (SwiftUI) |
+| `Sources/App.swift` | Menu bar, hot keys, wiring |
+| `Sources/Core.swift` | Settings, talks, persistence |
+| `Sources/main.swift` | Command line |
+| `hidpp.py`, `probe.py`, `rawlog.py` | Python tools for exploring the remote's protocol |
+
+The protocol notes measured on the remote (control ids, report formats, vibration command) are
+in the header comment of `Sources/Remote.swift`.

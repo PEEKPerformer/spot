@@ -1,0 +1,251 @@
+// The presenting clock: elapsed time, where you are in the talk, how that compares with
+// the plan, and when the remote should buzz.
+//
+// Where you are comes from one of two places:
+//   the slide number   read live from Figma (see Figma.swift). This is the good one: it
+//                      survives jumping around, and needs no rehearsal.
+//   the press count    how many times Next has been pressed, for apps Spot cannot read.
+// What you are compared against is a Plan (see Core.swift): either an even pace across the
+// main slides, or the timings of a rehearsal.
+
+import Foundation
+import Combine
+
+final class Session: ObservableObject {
+    enum Mode: String { case idle, presenting, rehearsing }
+
+    @Published private(set) var mode = Mode.idle
+    /// False while armed (waiting for the first press) or paused.
+    @Published private(set) var running = false
+    @Published private(set) var elapsed = 0.0
+    /// Net presses of Next.
+    @Published private(set) var step = 0
+    /// The slide Figma is on, 1-based, and the size of the deck when presenting.
+    @Published private(set) var slide: Int?
+    @Published private(set) var slideTotal: Int?
+    /// Seconds behind (+) or ahead (-) of the plan. Nil without a plan or past its end.
+    @Published private(set) var pace: Double?
+    @Published private(set) var talk: Talk?
+    @Published var notice = ""
+
+    var onBuzz: ((Buzz) -> Void)?
+    static let armedNotice = "Hold Next, or press it, to start the clock"
+
+    private var banked = 0.0            // time accumulated before the last pause
+    private var resumed: Date?
+    private var advances: [Double] = []
+    private var arrivals: [Int: Double] = [:]   // slide number -> clock when first reached
+    private var firedCues = Set<Double>()
+    private var timeUpFired = false
+    private var nudgeLevel = 0
+    private var timer: Timer?
+
+    var active: Bool { mode != .idle }
+    /// True until the clock has been started for the first time.
+    var armed: Bool { active && !running && elapsed == 0 }
+    var remaining: Double? { talk.map { $0.target - elapsed } }
+
+    var plan: Plan? { talk?.plan(slideKnown: slide != nil, total: slideTotal) }
+    /// Zero-based position in the plan.
+    var position: Int {
+        if let p = plan, p.bySlide, let s = slide { return s - 1 }
+        return step
+    }
+    /// True once you are past the last slide the plan covers (backup slides, questions).
+    var pastEnd: Bool { plan.map { position >= $0.count } ?? false }
+
+    /// The position the plan expects by now, 1-based.
+    var expected: Int? {
+        guard mode == .presenting, running, let p = plan else { return nil }
+        return ((0..<p.count).first { p.leave($0) > elapsed } ?? p.count - 1) + 1
+    }
+
+    var positionText: String {
+        if let s = slide {
+            if let p = plan, p.bySlide { return s > p.count ? "Slide \(s), past the talk" : "Slide \(s) of \(p.count)" }
+            return slideTotal.map { "Slide \(s) of \($0)" } ?? "Slide \(s)"
+        }
+        if let p = plan { return "Step \(min(step + 1, p.count)) of \(p.count)" }
+        return step > 0 ? "Step \(step + 1)" : ""
+    }
+
+    var paceText: String {
+        guard let p = pace else { return "" }
+        if abs(p) < 3 { return "On pace" }
+        return p > 0 ? "\(mmss(p)) behind" : "\(mmss(p)) ahead"
+    }
+
+    // MARK: lifecycle
+
+    func start(_ mode: Mode, talk: Talk?, armed: Bool) {
+        guard mode != .idle else { return }
+        self.mode = mode
+        self.talk = talk
+        banked = 0; resumed = nil; elapsed = 0; step = 0; pace = nil
+        advances = []; arrivals = [:]; firedCues = []; timeUpFired = false; nudgeLevel = 0
+        running = false
+        notice = armed ? Session.armedNotice : ""
+        timer?.invalidate()
+        let t = Timer(timeInterval: 0.2, repeats: true) { [weak self] _ in self?.tick() }
+        RunLoop.main.add(t, forMode: .common)
+        timer = t
+        if !armed { startClock() }
+        log("\(mode.rawValue) started\(talk.map { " (\($0.name))" } ?? "")\(armed ? ", armed" : "")")
+    }
+
+    /// Ends the session and returns what happened, for saving as a rehearsal.
+    @discardableResult
+    func stop() -> RunRecord {
+        sync()
+        var record = RunRecord(date: Date(), talk: talk?.id, steps: advances, duration: elapsed)
+        // With slide numbers the rehearsal is stored per slide: entry k is when slide k + 2
+        // was first reached, which is when slide k + 1 was left.
+        if arrivals.count >= 2, let last = arrivals.keys.max(), last >= 2 {
+            var times: [Double] = []
+            var latest = 0.0
+            for k in 2...last {
+                latest = max(latest, arrivals[k] ?? latest)
+                times.append(latest)
+            }
+            record.steps = times
+            record.bySlide = true
+        }
+        log("\(mode.rawValue) stopped at \(mmss(elapsed)), \(record.bySlide ? "reached slide \(record.steps.count + 1)" : "\(advances.count) presses")")
+        timer?.invalidate()
+        timer = nil
+        mode = .idle
+        running = false
+        resumed = nil
+        notice = ""
+        return record
+    }
+
+    func startClock() {
+        guard active, !running else { return }
+        resumed = Date()
+        running = true
+        notice = ""
+        if let s = slide, arrivals[s] == nil { arrivals[s] = elapsed }
+        onBuzz?(.tick)
+    }
+
+    func toggleClock() {
+        guard active else { return }
+        if running {
+            sync()
+            banked = elapsed
+            resumed = nil
+            running = false
+            notice = "Paused"
+            onBuzz?(.double)
+        } else {
+            startClock()
+        }
+    }
+
+    // MARK: position
+
+    func advance() {
+        guard active else { return }
+        // First press while armed. It starts the clock, and counts as a step because the
+        // slide app has just moved on too.
+        if armed { startClock() }
+        sync()
+        advances.append(elapsed)
+        step += 1
+        settle()
+    }
+
+    func retreat() {
+        guard active, step > 0 else { return }
+        sync()
+        step -= 1
+        if !advances.isEmpty { advances.removeLast() }
+        settle()
+    }
+
+    /// The slide number as Figma reports it. Nil when Figma cannot be read.
+    func setSlide(_ n: Int?, total: Int?) {
+        guard n != slide || total != slideTotal else { return }
+        slide = n
+        slideTotal = total
+        guard active else { return }
+        sync()
+        if let n = n, running, arrivals[n] == nil { arrivals[n] = elapsed }
+        settle()
+    }
+
+    // MARK: clock
+
+    private func sync() {
+        if let r = resumed { elapsed = banked + Date().timeIntervalSince(r) }
+    }
+
+    private func tick() {
+        guard active else { return }
+        sync()
+        guard running else { return }
+        updatePace()
+        fireCues()
+        fireNudges()
+    }
+
+    private func updatePace() {
+        guard mode == .presenting, let p = plan else {
+            pace = nil
+            return
+        }
+        let i = position
+        guard i < p.count else {
+            pace = nil
+            return
+        }
+        if elapsed > p.leave(i) {
+            pace = elapsed - p.leave(i)
+        } else if elapsed < p.arrive(i) {
+            pace = elapsed - p.arrive(i)
+        } else {
+            pace = 0
+        }
+    }
+
+    /// 1 at the threshold, then one more each time the lag doubles (15 s, 30 s, 1 min, 2 min...),
+    /// so the reminders thin out instead of nagging.
+    private func level(_ behind: Double, _ threshold: Double) -> Int {
+        behind < threshold ? 0 : Int(log2(behind / threshold)) + 1
+    }
+
+    /// After moving, only buzz again once you fall further behind than you are now.
+    private func settle() {
+        updatePace()
+        guard let t = talk, t.nudgeSeconds > 0 else { return }
+        nudgeLevel = level(pace ?? 0, t.nudgeSeconds)
+    }
+
+    private func fireNudges() {
+        guard mode == .presenting, let t = talk, t.nudgeSeconds > 0, let p = pace, p > 0 else { return }
+        let now = level(p, t.nudgeSeconds)
+        guard now > nudgeLevel else { return }
+        nudgeLevel = now
+        onBuzz?(now == 1 ? .double : .triple)
+        log("nudge: \(mmss(p)) behind, \(positionText)")
+    }
+
+    private func fireCues() {
+        guard let t = talk, t.target > 0 else { return }
+        let left = t.target - elapsed
+        for m in t.cueMinutes where m * 60 < t.target && left <= m * 60 && !firedCues.contains(m) {
+            firedCues.insert(m)
+            // Skip a cue that is already long past, e.g. after resuming a paused clock.
+            if left > m * 60 - 5 {
+                onBuzz?(.long)
+                log("cue: \(mmss(m * 60)) left")
+            }
+        }
+        if left <= 0 && !timeUpFired {
+            timeUpFired = true
+            onBuzz?(.longTriple)
+            log("cue: time is up")
+        }
+    }
+}

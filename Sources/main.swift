@@ -1,0 +1,195 @@
+// Spot: a presenter's companion for the Logitech Spotlight.
+//
+// With no arguments (or "daemon") this is the menu-bar app. The same binary is also the
+// command line for it:
+//
+//   spot present start|stop      spot rehearse start|stop
+//   spot cursor hide|show|toggle spot settings [tab]      spot demo
+//   spot buzz [length 0-10] [intensity 0-255]             spot battery | status | listen
+//   spot sim <event> [dx dy]     feed a fake button event to the running app
+//   spot install | uninstall     start at login (LaunchAgent)
+
+import AppKit
+import IOKit.hid
+
+func fail(_ s: String) -> Never {
+    FileHandle.standardError.write((s + "\n").data(using: .utf8)!)
+    exit(1)
+}
+
+/// Holds an exclusive lock for the app's lifetime. Returns nil when another copy has it.
+func takeLock() -> Int32? {
+    try? FileManager.default.createDirectory(at: cacheDir, withIntermediateDirectories: true)
+    let fd = open(lockURL.path, O_CREAT | O_RDWR, 0o644)
+    guard fd >= 0 else { return nil }
+    if flock(fd, LOCK_EX | LOCK_NB) != 0 {
+        close(fd)
+        return nil
+    }
+    return fd
+}
+
+func appRunning() -> Bool {
+    guard let fd = takeLock() else { return true }
+    flock(fd, LOCK_UN)
+    close(fd)
+    return false
+}
+
+func tell(_ message: String) {
+    guard appRunning() else { fail("Spot is not running. Start it with: spot install (or run spot with no arguments)") }
+    DistributedNotificationCenter.default().postNotificationName(
+        Notification.Name("\(appLabel).cmd"), object: message, userInfo: nil, deliverImmediately: true)
+    // Give the notification time to leave before this process exits.
+    Thread.sleep(forTimeInterval: 0.15)
+}
+
+func openDevice() -> HidPP {
+    let h = HidPP()
+    guard h.waitForDevice() else {
+        if h.openStatus != kIOReturnSuccess {
+            fail("Cannot open the Spotlight: this terminal needs Input Monitoring permission.")
+        }
+        fail("Spotlight not found. Press a button to wake it and check it is paired over Bluetooth.")
+    }
+    return h
+}
+
+func batteryText(_ r: [UInt8]) -> String {
+    let states = ["discharging", "charging", "almost full", "full", "slow charge", "battery fault", "thermal fault"]
+    return "\(r[0])% (\(Int(r[2]) < states.count ? states[Int(r[2])] : "status \(r[2])"))"
+}
+
+func executablePath() -> String {
+    var size = UInt32(MAXPATHLEN)
+    var buf = [CChar](repeating: 0, count: Int(size))
+    _NSGetExecutablePath(&buf, &size)
+    return URL(fileURLWithPath: String(cString: buf)).resolvingSymlinksInPath().path
+}
+
+setvbuf(stdout, nil, _IOLBF, 0)
+let args = Array(CommandLine.arguments.dropFirst())
+if let verb = args.first, verb != "daemon" { HidPP.swId = 0x0C }
+
+switch args.first ?? "daemon" {
+case "daemon":
+    guard let lock = takeLock() else {
+        // Already running: a second launch just brings up its settings window.
+        tell("settings")
+        exit(0)
+    }
+    _ = lock
+    let app = NSApplication.shared
+    app.setActivationPolicy(.accessory)
+    let controller = AppController()
+    app.delegate = controller
+    app.run()
+
+case "cursor":
+    guard args.count == 2, ["hide", "show", "toggle"].contains(args[1]) else { fail("usage: spot cursor hide|show|toggle") }
+    tell("cursor.\(args[1])")
+    Thread.sleep(forTimeInterval: 0.2)
+    print("cursor", (try? String(contentsOf: stateURL, encoding: .utf8)) ?? "unknown")
+
+case "present", "rehearse":
+    guard args.count == 2, ["start", "stop"].contains(args[1]) else { fail("usage: spot \(args[0]) start|stop") }
+    tell("\(args[0]).\(args[1])")
+
+case "settings":
+    tell(args.count > 1 ? (args[1] == "close" ? "settings.close" : "settings \(args[1])") : "settings")
+
+case "demo", "quit", "where":
+    tell(args[0])
+
+case "sim":
+    guard args.count >= 2 else { fail("usage: spot sim next|back|double|pointer.down|pointer.up|next.down|next.up|back.down|back.up|move dx dy") }
+    tell(args.joined(separator: " "))
+
+case "buzz":
+    let h = openDevice()
+    let length = args.count > 1 ? UInt8(args[1]) ?? 0 : 0
+    let intensity = args.count > 2 ? UInt8(args[2]) ?? 128 : 128
+    do { _ = try h.feature(Feature.presenter, 1, [min(length, 10), 0xE8, intensity]) } catch { fail("\(error)") }
+
+case "battery":
+    let h = openDevice()
+    do { print(batteryText(try h.feature(Feature.battery, 0))) } catch { fail("\(error)") }
+
+case "status":
+    let running = appRunning()
+    print("app:      ", running ? "running" : "not running")
+    if running { print("cursor:   ", (try? String(contentsOf: stateURL, encoding: .utf8)) ?? "unknown") }
+    print("options+: ", !OptionsPlus.installed ? "not installed" : OptionsPlus.running ? "running"
+          : OptionsPlus.stoppedByUs ? "stopped by Spot" : "not running")
+    let h = HidPP()
+    if h.waitForDevice(2), let r = try? h.feature(Feature.battery, 0) {
+        print("spotlight: connected, battery", batteryText(r))
+        if let reprog = try? h.index(of: Feature.reprog) {
+            let names: [(UInt16, String)] = [(0xD8, "pointer hold"), (0xD9, "next"), (0xDA, "next hold"),
+                                             (0xDB, "back"), (0xDC, "back hold"), (0xDF, "double-click")]
+            let routed = names.compactMap { cid, name -> String? in
+                guard let rep = try? h.call(reprog, 2, [0, UInt8(cid)]), rep[2] & 1 == 1 else { return nil }
+                return name
+            }
+            print("routed to software:", routed.isEmpty ? "nothing (plain keyboard and mouse)" : routed.joined(separator: ", "))
+        }
+    } else {
+        print("spotlight: not reachable")
+    }
+
+case "listen":
+    let h = openDevice()
+    let names: [UInt16: String] = [0xD8: "pointer hold", 0xD9: "next click", 0xDA: "next hold",
+                                   0xDB: "back click", 0xDC: "back hold", 0xDF: "pointer double-click"]
+    let reprog = try? h.index(of: Feature.reprog)
+    h.onEvent = { feat, fn, data in
+        let hex = data.prefix(8).map { String(format: "%02x", $0) }.joined(separator: " ")
+        var note = ""
+        if feat == reprog && fn == 0 {
+            let cids = stride(from: 0, to: 8, by: 2).map { UInt16(data[$0]) << 8 | UInt16(data[$0 + 1]) }.filter { $0 != 0 }
+            note = cids.isEmpty ? "  released" : "  " + cids.map { names[$0] ?? String(format: "0x%04x", $0) }.joined(separator: " + ")
+        }
+        log(String(format: "feature %2d fn %d: ", feat, fn) + hex + note)
+    }
+    h.onReport = { b in log("report " + b.prefix(8).map { String(format: "%02x", $0) }.joined(separator: " ")) }
+    print("Listening. Press buttons on the Spotlight. Ctrl+C to stop.")
+    CFRunLoopRun()
+
+case "install":
+    let plist: [String: Any] = [
+        "Label": appLabel,
+        "ProgramArguments": [executablePath(), "daemon"],
+        "RunAtLoad": true,
+        // Always restart: macOS quits the app when a privacy permission is granted.
+        // "Quit Spot" unloads the job, so quitting still means quitting.
+        "KeepAlive": true,
+        "LimitLoadToSessionType": "Aqua",
+        "ProcessType": "Interactive",
+        "StandardOutPath": logURL.path,
+        "StandardErrorPath": logURL.path,
+    ]
+    let data = try! PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
+    try! data.write(to: agentURL)
+    OptionsPlus.launchctl(["bootout", "gui/\(getuid())/\(appLabel)"])
+    Thread.sleep(forTimeInterval: 0.5)
+    let st = OptionsPlus.launchctl(["bootstrap", "gui/\(getuid())", agentURL.path])
+    print(st == 0 ? "installed and started (log: \(logURL.path))" : "launchctl bootstrap failed with status \(st)")
+    exit(st)
+
+case "uninstall":
+    OptionsPlus.launchctl(["bootout", "gui/\(getuid())/\(appLabel)"])
+    try? FileManager.default.removeItem(at: agentURL)
+    print("uninstalled")
+
+default:
+    print("""
+    usage: spot [command]
+      (no command)                 run the menu-bar app
+      present start|stop           rehearse start|stop
+      cursor hide|show|toggle      settings [tab]      demo
+      buzz [length 0-10] [intensity 0-255]
+      battery | status | listen
+      sim <event> [dx dy]          feed a fake button event to the running app
+      install | uninstall          start at login
+    """)
+}

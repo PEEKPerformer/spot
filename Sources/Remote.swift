@@ -1,0 +1,501 @@
+// The Spotlight itself: HID++ 2.0 transport over Bluetooth LE, and a semantic layer on top
+// that turns packets into clicks, holds and motion.
+//
+// Facts measured on this unit (046D:B503, firmware MPO 01.01):
+//   vendor channel  usage page 0xFF43, 20-byte report 0x11, device index 0xFF
+//   controls        0x50 pointer click (native left click)   0xD8 pointer hold (raw XY)
+//                   0xD9 next click    0xDA next hold (raw XY)
+//                   0xDB back click    0xDC back hold (raw XY)   0xDF pointer double-click
+//   native keys     Next types Right Arrow (0x4F), Back types Left Arrow (0x50)
+//   raw XY          about 100 reports a second, each axis clamps at +/-127
+//   vibration       feature 0x1A00 fn 1 [length 0-10, 0xE8, intensity]
+
+import AppKit
+import Combine
+import IOKit.hid
+
+enum HidError: Error, CustomStringConvertible {
+    case notConnected, io, timeout, busy
+    case device(UInt8)
+    case noFeature(UInt16)
+
+    var description: String {
+        switch self {
+        case .notConnected: return "Spotlight not connected"
+        case .io: return "write failed"
+        case .timeout: return "no reply from the Spotlight"
+        case .busy: return "a request is already in flight"
+        case .device(let c): return "device error \(c)"
+        case .noFeature(let f): return String(format: "feature 0x%04x not present", f)
+        }
+    }
+}
+
+final class HidPP {
+    static let vendor = 0x046D, product = 0xB503
+    /// Tags our requests so replies can be told apart. The command line uses a different
+    /// one from the app, because both see every reply on the shared channel.
+    static var swId: UInt8 = 0x0B
+
+    private let manager = IOHIDManagerCreate(kCFAllocatorDefault, IOOptionBits(kIOHIDOptionsTypeNone))
+    private var device: IOHIDDevice?
+    private let buf = UnsafeMutablePointer<UInt8>.allocate(capacity: 64)
+    private var features: [UInt16: UInt8] = [:]
+    private var waiting: (feat: UInt8, fnSw: UInt8)?
+    private var reply: Result<[UInt8], HidError>?
+
+    private(set) var openStatus: IOReturn = kIOReturnSuccess
+    var connected: Bool { device != nil }
+    var onConnect: (() -> Void)?
+    var onDisconnect: (() -> Void)?
+    /// (feature index, function, payload) for unsolicited HID++ notifications.
+    var onEvent: ((UInt8, UInt8, [UInt8]) -> Void)?
+    /// Ordinary keyboard / mouse reports from the remote, report id first.
+    var onReport: (([UInt8]) -> Void)?
+
+    init() {
+        let match: [String: Any] = [kIOHIDVendorIDKey: Self.vendor, kIOHIDProductIDKey: Self.product]
+        IOHIDManagerSetDeviceMatching(manager, match as CFDictionary)
+        let ctx = Unmanaged.passUnretained(self).toOpaque()
+        IOHIDManagerRegisterDeviceMatchingCallback(manager, { ctx, _, _, dev in
+            Unmanaged<HidPP>.fromOpaque(ctx!).takeUnretainedValue().attach(dev)
+        }, ctx)
+        IOHIDManagerRegisterDeviceRemovalCallback(manager, { ctx, _, _, dev in
+            Unmanaged<HidPP>.fromOpaque(ctx!).takeUnretainedValue().detach(dev)
+        }, ctx)
+        IOHIDManagerScheduleWithRunLoop(manager, CFRunLoopGetMain(), CFRunLoopMode.commonModes.rawValue)
+        IOHIDManagerOpen(manager, IOOptionBits(kIOHIDOptionsTypeNone))
+    }
+
+    private func attach(_ dev: IOHIDDevice) {
+        // Shared open: the remote stays a working keyboard and mouse for the system.
+        openStatus = IOHIDDeviceOpen(dev, IOOptionBits(kIOHIDOptionsTypeNone))
+        guard openStatus == kIOReturnSuccess else {
+            log(String(format: "cannot open the Spotlight (IOReturn 0x%08x)", UInt32(bitPattern: openStatus)))
+            return
+        }
+        device = dev
+        features = [:]
+        IOHIDDeviceRegisterInputReportCallback(dev, buf, 64, { ctx, _, _, _, _, report, length in
+            let me = Unmanaged<HidPP>.fromOpaque(ctx!).takeUnretainedValue()
+            me.handle(Array(UnsafeBufferPointer(start: report, count: length)))
+        }, Unmanaged.passUnretained(self).toOpaque())
+        DispatchQueue.main.async { self.onConnect?() }
+    }
+
+    private func detach(_ dev: IOHIDDevice) {
+        guard let d = device, d == dev else { return }
+        device = nil
+        features = [:]
+        DispatchQueue.main.async { self.onDisconnect?() }
+    }
+
+    private func handle(_ b: [UInt8]) {
+        guard let id = b.first else { return }
+        guard id == 0x11, b.count >= 7 else {
+            onReport?(b)
+            return
+        }
+        if let w = waiting {
+            if b[2] == w.feat && b[3] == w.fnSw {
+                reply = .success(Array(b[4...]))
+                return
+            }
+            if b[2] == 0xFF && b[3] == w.feat && b[4] == w.fnSw {
+                reply = .failure(.device(b[5]))
+                return
+            }
+        }
+        // Notifications carry software id 0. Anything else answers another program's request.
+        if b[2] != 0xFF && b[3] & 0x0F == 0 { onEvent?(b[2], b[3] >> 4, Array(b[4...])) }
+    }
+
+    /// Fire a request without waiting for the reply. Safe inside event handlers.
+    @discardableResult
+    func send(_ feat: UInt8, _ fn: UInt8, _ params: [UInt8] = []) -> Bool {
+        guard let dev = device else { return false }
+        var msg = [UInt8](repeating: 0, count: 20)
+        msg[0] = 0x11
+        msg[1] = 0xFF
+        msg[2] = feat
+        msg[3] = (fn << 4) | Self.swId
+        for (i, p) in params.prefix(16).enumerated() { msg[4 + i] = p }
+        return IOHIDDeviceSetReport(dev, kIOHIDReportTypeOutput, 0x11, msg, msg.count) == kIOReturnSuccess
+    }
+
+    /// Request and wait for the reply, spinning the run loop meanwhile.
+    func call(_ feat: UInt8, _ fn: UInt8, _ params: [UInt8] = [], timeout: TimeInterval = 1.5) throws -> [UInt8] {
+        guard device != nil else { throw HidError.notConnected }
+        guard waiting == nil else { throw HidError.busy }
+        waiting = (feat, (fn << 4) | Self.swId)
+        reply = nil
+        defer { waiting = nil }
+        guard send(feat, fn, params) else { throw HidError.io }
+        let end = Date().addingTimeInterval(timeout)
+        while reply == nil && Date() < end { CFRunLoopRunInMode(.defaultMode, 0.01, true) }
+        guard let r = reply else { throw HidError.timeout }
+        return try r.get()
+    }
+
+    func index(of id: UInt16) throws -> UInt8 {
+        if let i = features[id] { return i }
+        let r = try call(0, 0, [UInt8(id >> 8), UInt8(id & 0xFF)])
+        guard r[0] != 0 else { throw HidError.noFeature(id) }
+        features[id] = r[0]
+        return r[0]
+    }
+
+    func feature(_ id: UInt16, _ fn: UInt8, _ params: [UInt8] = []) throws -> [UInt8] {
+        try call(try index(of: id), fn, params)
+    }
+
+    func waitForDevice(_ timeout: TimeInterval = 3) -> Bool {
+        let end = Date().addingTimeInterval(timeout)
+        while device == nil && Date() < end { CFRunLoopRunInMode(.defaultMode, 0.05, true) }
+        return device != nil
+    }
+}
+
+enum Feature {
+    static let firmware: UInt16 = 0x0003
+    static let battery: UInt16 = 0x1000
+    static let presenter: UInt16 = 0x1A00
+    static let reprog: UInt16 = 0x1B04
+}
+
+enum Control {
+    static let pointerHold: UInt16 = 0xD8, nextClick: UInt16 = 0xD9, nextHold: UInt16 = 0xDA
+    static let backClick: UInt16 = 0xDB, backHold: UInt16 = 0xDC, pointerDouble: UInt16 = 0xDF
+}
+
+// MARK: - Semantic layer
+
+enum RemoteButton: String { case next, back, pointer }
+
+/// A vibration pattern: each entry is a pulse length code (0 is about a quarter second,
+/// every step adds roughly another quarter).
+struct Buzz {
+    var pulses: [UInt8]
+    static let tick = Buzz(pulses: [0])
+    static let double = Buzz(pulses: [0, 0])
+    static let triple = Buzz(pulses: [0, 0, 0])
+    static let long = Buzz(pulses: [3])
+    static let longDouble = Buzz(pulses: [3, 3])
+    static let longTriple = Buzz(pulses: [3, 3, 3])
+}
+
+final class Remote: ObservableObject {
+    let hid = HidPP()
+    @Published var connected = false
+    @Published var battery: Int?
+    @Published var charging = false
+    @Published var firmware = ""
+    @Published var needsPermission = false
+
+    /// Whether Spot should be handling the buttons. Applied whenever the remote connects.
+    @Published private(set) var owned = false
+    /// Next and Back are routed to software (so Spot types the keys) instead of typing arrows themselves.
+    var navDiverted = false
+    var strength: UInt8 = 128
+
+    var onClick: ((RemoteButton) -> Void)?
+    var onHold: ((RemoteButton, Bool) -> Void)?
+    var onDouble: (() -> Void)?
+    var onMotion: ((RemoteButton, Int, Int) -> Void)?
+
+    private var reprogIdx: UInt8?, batteryIdx: UInt8?, presenterIdx: UInt8?
+    private var pressed = Set<UInt16>()
+    private var keys = Set<UInt8>()
+    private var held: RemoteButton?
+    private var attempts = 0
+    private var lastAttempt = Date.distantPast
+
+    init() {
+        hid.onConnect = { [unowned self] in self.connect() }
+        hid.onDisconnect = { [unowned self] in
+            log("Spotlight disconnected")
+            self.connected = false
+            self.attempts = 0
+            // The feature numbers are fixed by the firmware, so keep them: a button press
+            // that wakes the remote can then be understood before setup has run again.
+            self.release()
+        }
+        hid.onEvent = { [unowned self] feat, fn, data in self.event(feat, fn, data) }
+        hid.onReport = { [unowned self] bytes in self.report(bytes) }
+        if hid.connected { DispatchQueue.main.async { self.connect() } }
+    }
+
+    /// The remote drops its link after a few idle minutes. macOS then shows the device again
+    /// while it is still asleep, and it answers nothing until a button is pressed. So setup
+    /// is retried a few times on a timer, and again the moment any report arrives.
+    private func connect() {
+        guard !connected, hid.connected, Date().timeIntervalSince(lastAttempt) > 1 else { return }
+        lastAttempt = Date()
+        do {
+            reprogIdx = try hid.index(of: Feature.reprog)
+            batteryIdx = try? hid.index(of: Feature.battery)
+            presenterIdx = try? hid.index(of: Feature.presenter)
+            connected = true
+            needsPermission = false
+            attempts = 0
+            readBattery()
+            readFirmware()
+            log("Spotlight connected, battery \(battery.map { "\($0)%" } ?? "unknown")")
+            if owned { apply() }
+        } catch {
+            attempts += 1
+            if attempts == 1 {
+                log(String(format: "Spotlight is asleep or not answering (%@, %.0f ms); waiting for a button press",
+                           "\(error)", Date().timeIntervalSince(lastAttempt) * 1000))
+            }
+            if attempts <= 6 {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 10) { [weak self] in self?.connect() }
+            }
+        }
+    }
+
+    /// Any traffic from the remote means it is awake: finish setting it up.
+    private func wake() {
+        guard !connected else { return }
+        DispatchQueue.main.async { [weak self] in self?.connect() }
+    }
+
+    /// Forget anything that was held when the link dropped, so nothing stays stuck on.
+    private func release() {
+        if let h = held { onHold?(h, false) }
+        held = nil
+        pressed = []
+        keys = []
+    }
+
+    func readBattery() {
+        guard let idx = batteryIdx, let r = try? hid.call(idx, 0) else { return }
+        battery = Int(r[0])
+        charging = (1...4).contains(r[2])
+    }
+
+    private func readFirmware() {
+        guard let n = try? hid.feature(Feature.firmware, 0)[0] else { return }
+        for e in 0..<n {
+            guard let r = try? hid.feature(Feature.firmware, 1, [e]), r[0] & 0x0F == 0 else { continue }
+            let name = String(bytes: r[1...3], encoding: .ascii) ?? ""
+            firmware = String(format: "%@ %02x.%02x build %02x%02x", name, r[4], r[5], r[6], r[7])
+        }
+    }
+
+    // MARK: ownership
+
+    /// Take or give back the buttons. Giving back leaves the remote as a plain keyboard and mouse.
+    func setOwned(_ own: Bool) {
+        guard own != owned else { return }
+        owned = own
+        if !own { release() }
+        apply()
+    }
+
+    /// Write the routing for every control. Flag bits: 0x01 divert, 0x10 raw XY, each with a
+    /// "valid" partner one bit higher that tells the firmware to accept the change.
+    func apply() {
+        guard connected, let reprog = reprogIdx else { return }
+        let hold: UInt8 = owned ? 0x33 : 0x22
+        let nav: UInt8 = owned && navDiverted ? 0x03 : 0x02
+        let table: [(UInt16, UInt8)] = [
+            (Control.pointerHold, hold), (Control.nextHold, hold), (Control.backHold, hold),
+            (Control.pointerDouble, owned ? 0x03 : 0x02), (Control.nextClick, nav), (Control.backClick, nav),
+        ]
+        var failed = 0
+        for (cid, flags) in table where (try? hid.call(reprog, 3, [0, UInt8(cid), flags, 0, 0])) == nil { failed += 1 }
+        log("remote \(owned ? "taken over" : "released")\(failed > 0 ? " (\(failed) controls failed)" : "")")
+    }
+
+    /// Something else may have rewritten the routing (a reconnect, Options+ coming back).
+    func verify() {
+        guard owned, connected, let reprog = reprogIdx,
+              let r = try? hid.call(reprog, 2, [0, UInt8(Control.pointerHold)]) else { return }
+        if r[2] & 0x11 != 0x11 {
+            log("remote routing was changed underneath us, reapplying")
+            apply()
+        }
+    }
+
+    // MARK: input
+
+    private func event(_ feat: UInt8, _ fn: UInt8, _ data: [UInt8]) {
+        wake()
+        if feat == reprogIdx && fn == 0 {
+            var now = Set<UInt16>()
+            for i in stride(from: 0, to: 8, by: 2) {
+                let cid = UInt16(data[i]) << 8 | UInt16(data[i + 1])
+                if cid != 0 { now.insert(cid) }
+            }
+            let down = now.subtracting(pressed), up = pressed.subtracting(now)
+            pressed = now
+            guard owned else { return }
+            for cid in up { change(cid, false) }
+            for cid in down { change(cid, true) }
+        } else if feat == reprogIdx && fn == 1 {
+            guard owned, let h = held else { return }
+            let dx = Int(Int16(bitPattern: UInt16(data[0]) << 8 | UInt16(data[1])))
+            let dy = Int(Int16(bitPattern: UInt16(data[2]) << 8 | UInt16(data[3])))
+            onMotion?(h, dx, dy)
+        } else if feat == batteryIdx && fn == 0 {
+            battery = Int(data[0])
+            charging = (1...4).contains(data[2])
+        }
+    }
+
+    private func change(_ cid: UInt16, _ down: Bool) {
+        switch cid {
+        case Control.pointerHold: hold(.pointer, down)
+        case Control.nextHold: hold(.next, down)
+        case Control.backHold: hold(.back, down)
+        case Control.nextClick: if down { onClick?(.next) }
+        case Control.backClick: if down { onClick?(.back) }
+        case Control.pointerDouble: if down { onDouble?() }
+        default: break
+        }
+    }
+
+    private func hold(_ b: RemoteButton, _ down: Bool) {
+        if down { held = b } else if held == b { held = nil }
+        onHold?(b, down)
+    }
+
+    /// Next and Back in their built-in mode arrive as ordinary key reports: [1, modifiers, keys...].
+    private func report(_ b: [UInt8]) {
+        wake()
+        guard b.count >= 3, b[0] == 0x01 else { return }
+        let now = Set(b[2...].filter { $0 != 0 })
+        let fresh = now.subtracting(keys)
+        keys = now
+        guard owned, !navDiverted else { return }
+        if fresh.contains(0x4F) { onClick?(.next) }
+        if fresh.contains(0x50) { onClick?(.back) }
+    }
+
+    /// Feed a button event in from the command line, for testing without the hardware.
+    func simulate(_ what: String, _ args: [Int] = []) {
+        switch what {
+        case "next": onClick?(.next)
+        case "back": onClick?(.back)
+        case "double": onDouble?()
+        case "pointer.down": held = .pointer; onHold?(.pointer, true)
+        case "pointer.up": held = nil; onHold?(.pointer, false)
+        case "next.down": held = .next; onHold?(.next, true)
+        case "next.up": held = nil; onHold?(.next, false)
+        case "back.down": held = .back; onHold?(.back, true)
+        case "back.up": held = nil; onHold?(.back, false)
+        case "move": if let h = held, args.count == 2 { onMotion?(h, args[0], args[1]) }
+        default: log("unknown simulated event \(what)")
+        }
+    }
+
+    // MARK: output
+
+    func buzz(_ pattern: Buzz) {
+        guard let idx = presenterIdx else { return }
+        var t = 0.0
+        for length in pattern.pulses {
+            DispatchQueue.main.asyncAfter(deadline: .now() + t) { [weak self] in
+                guard let self = self else { return }
+                self.hid.send(idx, 1, [min(length, 10), 0xE8, self.strength])
+            }
+            t += 0.24 + 0.26 * Double(length) + 0.22
+        }
+    }
+}
+
+// MARK: - System cursor
+
+// A background process may only hide the cursor after setting this connection property.
+// Without it CGDisplayHideCursor works solely while the caller is the frontmost app.
+@_silgen_name("_CGSDefaultConnection") func CGSDefaultConnection() -> Int32
+@_silgen_name("CGSSetConnectionProperty") @discardableResult
+func CGSSetConnectionProperty(_ cid: Int32, _ target: Int32, _ key: CFString, _ value: CFTypeRef) -> Int32
+@_silgen_name("CGCursorIsVisible") func CGCursorIsVisibleRaw() -> Int32
+
+final class CursorHider {
+    private(set) var hidden = false
+    private var depth = 0
+
+    init() {
+        let c = CGSDefaultConnection()
+        CGSSetConnectionProperty(c, c, "SetsCursorInBackground" as CFString, kCFBooleanTrue)
+    }
+
+    func set(_ hide: Bool) {
+        hidden = hide
+        if hide {
+            push()
+        } else {
+            while depth > 0 {
+                CGDisplayShowCursor(CGMainDisplayID())
+                depth -= 1
+            }
+        }
+    }
+
+    /// Hide again if something (a display change, another app) brought the cursor back.
+    func reassert() {
+        if hidden && CGCursorIsVisibleRaw() != 0 { push() }
+    }
+
+    private func push() {
+        CGDisplayHideCursor(CGMainDisplayID())
+        depth += 1
+    }
+}
+
+// MARK: - Logi Options+
+
+/// Options+ has no way to ignore one device, so taking the remote means stopping its agent.
+/// Its mouse and keyboard customisations pause until it is started again.
+enum OptionsPlus {
+    static let job = "com.logi.cp-dev-mgr"
+    static let plist = "/Library/LaunchAgents/com.logi.optionsplus.plist"
+    private static let marker = cacheDir.appendingPathComponent("\(appLabel).stopped-options")
+
+    static var installed: Bool { FileManager.default.fileExists(atPath: plist) }
+    static var running: Bool { launchctl(["print", "gui/\(getuid())/\(job)"]) == 0 }
+    /// True when Spot stopped the agent and still owes it a restart.
+    static var stoppedByUs: Bool { FileManager.default.fileExists(atPath: marker.path) }
+
+    @discardableResult
+    static func launchctl(_ args: [String]) -> Int32 {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/bin/launchctl")
+        p.arguments = args
+        p.standardOutput = FileHandle.nullDevice
+        p.standardError = FileHandle.nullDevice
+        do { try p.run() } catch { return -1 }
+        p.waitUntilExit()
+        return p.terminationStatus
+    }
+
+    /// Stops the agent and calls back once it has really gone. On its way out Options+
+    /// resets the remote's routing, so anything written before then would be undone.
+    static func stop(then done: @escaping () -> Void) {
+        guard installed, running else { done(); return }
+        FileManager.default.createFile(atPath: marker.path, contents: nil)
+        launchctl(["bootout", "gui/\(getuid())/\(job)"])
+        log("stopping Logi Options+")
+        var tries = 0
+        func poll() {
+            tries += 1
+            if !running || tries > 32 {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: done)
+            } else {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: poll)
+            }
+        }
+        poll()
+    }
+
+    static func restore() {
+        guard stoppedByUs else { return }
+        try? FileManager.default.removeItem(at: marker)
+        guard installed, !running else { return }
+        launchctl(["bootstrap", "gui/\(getuid())", plist])
+        log("restarted Logi Options+")
+    }
+}
