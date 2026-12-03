@@ -22,6 +22,8 @@ and draws its own pointer, zoom and ink over the slides.
 - **Ink and blackout.** Hold Next and move to draw. Hold Back to black out the screen.
 - **Cursor.** The cursor is hidden while you present. It comes back while you use the mouse
   or trackpad.
+- **Do Not Disturb.** A session switches Do Not Disturb on and switches it off at the end, so
+  no notification lands on a slide.
 - **Clock panel.** Elapsed time, time left, slide and pace, on the screen the audience does
   not see. It is excluded from screen sharing.
 
@@ -55,6 +57,11 @@ Spot asks for three permissions as it needs them:
 | Screen Recording | The two zoom styles |
 
 Recent macOS versions list Accessibility under a pane titled "Device Control and Data Access".
+
+macOS lets an app switch a Focus only through the Shortcuts app. The Setup tab builds two
+one-step Shortcuts, "Spot Focus On" and "Spot Focus Off", and asks you to add them. Spot
+cannot see whether a Focus is already on, so a session that starts with one on ends with it
+off.
 
 ## Usage
 
@@ -116,6 +123,7 @@ run on a fake clock and need no remote.
 | `Sources/Remote.swift` | HID++ 2.0 transport, button and motion events, vibration, cursor hiding, Options+ start and stop |
 | `Sources/Figma.swift` | Reads the slide number, deck and sections from Figma through the accessibility tree |
 | `Sources/Session.swift` | The clock, the pacing plan, buzz cues |
+| `Sources/Focus.swift` | Do Not Disturb through the Shortcuts app |
 | `Tests/main.swift` | Tests for the pacing logic |
 | `Sources/Overlay.swift` | Pointer styles, zoom, ink, blackout, screen capture |
 | `Sources/Views.swift` | Clock panel, Settings window and run review (SwiftUI) |

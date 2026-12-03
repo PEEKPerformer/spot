@@ -186,6 +186,7 @@ struct SettingsView: View {
     @ObservedObject var session: Session
     @ObservedObject var remote: Remote
     @ObservedObject var figma: FigmaWatcher
+    @ObservedObject var focus: FocusControl
     weak var actions: AppActions?
     @State var tab = 0
 
@@ -201,7 +202,7 @@ struct SettingsView: View {
                 .tabItem { Text("Buttons") }.tag(SettingsTab.buttons.rawValue)
             SessionTab(store: store)
                 .tabItem { Text("Presenting") }.tag(SettingsTab.presenting.rawValue)
-            SetupTab(store: store, remote: remote, figma: figma, actions: actions)
+            SetupTab(store: store, remote: remote, figma: figma, focus: focus, actions: actions)
                 .tabItem { Text("Setup") }.tag(SettingsTab.setup.rawValue)
         }
         .padding(16)
@@ -706,6 +707,7 @@ struct SessionTab: View {
                 Toggle("Show it while I use the mouse or trackpad", isOn: $store.settings.revealOnMouse)
                     .disabled(!store.settings.hideCursor)
                 Toggle("Keep the Mac and display awake", isOn: $store.settings.keepAwake)
+                Toggle("Turn on Do Not Disturb", isOn: $store.settings.doNotDisturb)
                 Toggle("Start the clock on the first press of Next", isOn: $store.settings.armedStart)
                 Toggle("Show the head-up display on my screen", isOn: $store.settings.showHUD)
                 Toggle("Show it with a single display too (the audience sees it)", isOn: $store.settings.hudOnSingleScreen)
@@ -755,6 +757,7 @@ struct SetupTab: View {
     @ObservedObject var store: Store
     @ObservedObject var remote: Remote
     @ObservedObject var figma: FigmaWatcher
+    @ObservedObject var focus: FocusControl
     weak var actions: AppActions?
 
     var body: some View {
@@ -774,6 +777,21 @@ struct SetupTab: View {
                               why: "Lets the zoom show a live, magnified copy of the screen. Nothing is recorded or saved. macOS asks once more the first time a zoom opens.",
                               pane: "Privacy_ScreenCapture")
                 Note("In each pane, switch Spot on. If macOS offers to quit and reopen Spot, accept: it restarts itself.")
+                HStack(alignment: .top, spacing: 10) {
+                    Image(systemName: focus.installed ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
+                        .foregroundColor(focus.installed ? .green : .orange).font(.system(size: 18))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Do Not Disturb").fontWeight(.medium)
+                        Note(focus.problem.isEmpty
+                             ? "macOS only lets an app switch a Focus through the Shortcuts app. Spot uses two one-step Shortcuts, \"\(FocusControl.onName)\" and \"\(FocusControl.offName)\"."
+                             : focus.problem, color: focus.problem.isEmpty ? .secondary : .red)
+                    }
+                    Spacer()
+                    if !focus.installed {
+                        Button(focus.installing ? "Waiting for You to Add Them…" : "Add the Shortcuts…") { focus.install() }
+                            .disabled(focus.installing)
+                    }
+                }
                 Divider()
                 Text("Remote").font(.headline)
                 LabeledRow("Status", remote.connected ? "Connected over Bluetooth" : "Asleep or not connected: press a button to wake it")

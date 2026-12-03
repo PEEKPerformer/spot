@@ -142,6 +142,8 @@ struct Settings: Codable, Equatable {
     var hideCursor = true
     var revealOnMouse = true
     var keepAwake = true
+    /// Switch Do Not Disturb on for the session.
+    var doNotDisturb = true
     var armedStart = true
     var showHUD = true
     var hudOnSingleScreen = false

@@ -15,6 +15,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
     let overlay = Overlay()
     let hud = HUD()
     let figma = FigmaWatcher()
+    let focus = FocusControl()
 
     private var item: NSStatusItem!
     private var settingsWindow: NSWindow?
@@ -57,6 +58,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
         // A crash mid-talk must not leave Options+ off for good.
         if store.settings.ownership != .always { OptionsPlus.restore() }
 
+        // A crash mid-talk must not leave Do Not Disturb on either.
+        focus.end()
+        focus.refresh()
         overlay.apply(store.settings)
         remote.strength = UInt8(store.settings.buzzStrength)
         session.onBuzz = { [unowned self] in self.remote.buzz($0) }
@@ -132,6 +136,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
     /// Put everything back: cursor, sleep, the remote's routing, Options+.
     private func cleanUp() {
         if session.active { stopSession() }
+        focus.end()
+        focus.settle()
         cursor.set(false)
         try? "visible".write(to: stateURL, atomically: true, encoding: .utf8)
         if remote.owned { remote.setOwned(false) }
@@ -362,6 +368,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
             IOPMAssertionCreateWithName(kIOPMAssertionTypePreventUserIdleDisplaySleep as CFString,
                                         IOPMAssertionLevel(kIOPMAssertionLevelOn), "Spot is presenting" as CFString, &awake)
         }
+        if s.doNotDisturb { focus.begin() }
+        focus.refresh()
         runShortcut(s.startShortcut)
         figma.interval = 0.4
         session.warnings = preflight()
@@ -387,6 +395,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
             IOPMAssertionRelease(awake)
             awake = 0
         }
+        focus.end()
         runShortcut(store.settings.stopShortcut)
         figma.interval = 2
         store.add(record)
@@ -470,6 +479,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
         if Screens.presenter(s.audienceScreen) == nil && !s.hudOnSingleScreen {
             out.append("One display: this panel is hidden")
         }
+        if s.doNotDisturb && !focus.installed { out.append("Do Not Disturb is not set up: see Settings, Setup") }
         let wantsZoom = [.zoomSwap, .pinZoom, .pinFull].contains(s.doubleClick) || s.pointerMode.magnifies
         if wantsZoom && !ScreenFeed.allowed { out.append("Zoom needs Screen Recording: see Settings, Setup") }
         return out
@@ -493,6 +503,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/usr/bin/shortcuts")
         p.arguments = ["run", name]
+        p.standardInput = FileHandle.nullDevice
         try? p.run()
     }
 
@@ -660,7 +671,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
             settingsWindow = w
         }
         settingsWindow?.contentView = NSHostingView(
-            rootView: SettingsView(store: store, session: session, remote: remote, figma: figma, actions: self, tab: tab))
+            rootView: SettingsView(store: store, session: session, remote: remote, figma: figma, focus: focus, actions: self, tab: tab))
+        focus.refresh()
         NSApp.activate(ignoringOtherApps: true)
         settingsWindow?.makeKeyAndOrderFront(nil)
     }
@@ -683,6 +695,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
         case "where":
             let w = item.button?.window
             log("overlay: \(overlay.debugState)")
+            log("focus: active=\(String(describing: FocusControl.active)) installed=\(focus.installed) owed=\(focus.owed)")
             log("menu-bar item: visible=\(item.isVisible) frame=\(w.map { NSStringFromRect($0.frame) } ?? "none") screen=\(w?.screen?.localizedName ?? "none") onscreen=\(w?.occlusionState.contains(.visible) ?? false)")
         case "sim": if parts.count > 1 { remote.simulate(parts[1], parts.dropFirst(2).compactMap { Int($0) }) }
         case "quit": menuQuit()
