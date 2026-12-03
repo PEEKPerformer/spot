@@ -496,6 +496,7 @@ enum OptionsPlus {
     static func stop(then done: @escaping () -> Void) {
         guard installed, running else { done(); return }
         FileManager.default.createFile(atPath: marker.path, contents: nil)
+        stoppedAt = Date()
         launchctl(["bootout", "gui/\(getuid())/\(job)"])
         log("stopping Logi Options+")
         var tries = 0
@@ -510,11 +511,24 @@ enum OptionsPlus {
         poll()
     }
 
+    /// Whether launchd has the agent's job. Asks launchctl, so never call it from a view.
+    static var loaded: Bool { launchctl(["print", "gui/\(getuid())/\(job)"]) == 0 }
+    private static var stoppedAt = Date.distantPast
+
     static func restore() {
         guard stoppedByUs else { return }
         try? FileManager.default.removeItem(at: marker)
-        guard installed, !running else { return }
-        launchctl(["bootstrap", "gui/\(getuid())", plist])
-        log("restarted Logi Options+")
+        guard installed else { return }
+        // Just after a stop the old agent may still be on its way out, and launchd refuses
+        // to load the job again until it has gone. Keep trying for a few seconds.
+        let fresh = Date().timeIntervalSince(stoppedAt) < 10
+        for _ in 0..<(fresh ? 10 : 1) {
+            if launchctl(["bootstrap", "gui/\(getuid())", plist]) == 0 {
+                log("restarted Logi Options+")
+                return
+            }
+            if fresh { usleep(400_000) }
+        }
+        log(loaded ? "Logi Options+ was already running" : "could not restart Logi Options+")
     }
 }
