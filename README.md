@@ -7,12 +7,18 @@ and draws its own pointer, zoom and ink over the slides.
 ## What it does
 
 - **Pacing.** Spot reads the current slide number from the Figma desktop app. Give a talk a
-  length and a last slide, and the clock panel shows how far ahead or behind you are. The
-  remote buzzes when you fall behind, and again at the minutes-left marks you choose.
+  length and a last slide, or sections with their own minutes, and the clock panel shows how
+  far ahead or behind you are and how long the current slide has left. The remote buzzes when
+  you fall behind, and again at the minutes-left marks you choose.
+- **Automatic sessions.** Presenting a deck in Figma starts a session. Leaving present mode
+  ends it. A talk linked to a deck is picked when you present that deck.
+- **Review.** After a run, the Review tab shows the time spent on each slide against its
+  budget.
 - **Pointer.** Hold the top button for a laser dot, spotlight, ring, zoom lens or full-screen
   zoom. The pointer is drawn in an overlay, so the system cursor never moves.
-- **Zoom.** Double-click the top button to switch the zoom lens on with no button held. Hold
-  the top button to move it. The zoom shows live video of the screen.
+- **Zoom.** Double-click the top button to swap the pointer for the zoom lens, then hold the
+  button to zoom. Hold Next and tilt to change the zoom strength. The zoom shows live video
+  of the screen.
 - **Ink and blackout.** Hold Next and move to draw. Hold Back to black out the screen.
 - **Cursor.** The cursor is hidden while you present. It comes back while you use the mouse
   or trackpad.
@@ -52,9 +58,10 @@ Recent macOS versions list Accessibility under a pane titled "Device Control and
 
 ## Usage
 
-Press Ctrl+Option+P to start or stop presenting. Press Ctrl+Option+C to show or hide the
-cursor. Everything else is in the menu-bar icon and its Settings window. If a menu-bar manager
-hides the icon, open `Spot.app` again to bring up Settings.
+Present a deck in the Figma desktop app and a session starts. To start or stop one by hand,
+press Ctrl+Option+P. Press Ctrl+Option+C to show or hide the cursor. Everything else is in the
+menu-bar icon and its Settings window. If a menu-bar manager hides the icon, open `Spot.app`
+again to bring up Settings. The Setup tab shows the state of the three permissions.
 
 On the remote, during a session:
 
@@ -63,8 +70,9 @@ On the remote, during a session:
 | Hold Next for 2 seconds | Start the clock |
 | Tap Next or Back | Change slide |
 | Hold the top button | Pointer |
-| Double-click the top button | Zoom lens on or off |
-| Hold Next and move | Draw |
+| Double-click the top button | Swap the pointer for the zoom lens, and back |
+| Hold Next and tilt, with the zoom selected | Zoom in or out |
+| Hold Next and move, with the pointer selected | Draw |
 | Hold Back | Blackout on or off |
 
 The same binary is a command line for the running app:
@@ -89,15 +97,28 @@ reliably while it runs. So Spot stops the Options+ agent when a session starts a
 again when the session ends. Options+ features for other Logitech devices pause during a
 session. Taking over takes about 5 seconds.
 
+The remote drops its Bluetooth link after about five idle minutes. Spot pings it every 45
+seconds during a session to keep the link up.
+
+## Tests
+
+```sh
+./test.sh
+```
+
+The tests cover the pacing logic: plans, ahead and behind, buzz rules and run records. They
+run on a fake clock and need no remote.
+
 ## Source layout
 
 | File | Content |
 |------|---------|
 | `Sources/Remote.swift` | HID++ 2.0 transport, button and motion events, vibration, cursor hiding, Options+ start and stop |
-| `Sources/Figma.swift` | Reads the slide number from Figma through the accessibility tree |
+| `Sources/Figma.swift` | Reads the slide number, deck and sections from Figma through the accessibility tree |
 | `Sources/Session.swift` | The clock, the pacing plan, buzz cues |
+| `Tests/main.swift` | Tests for the pacing logic |
 | `Sources/Overlay.swift` | Pointer styles, zoom, ink, blackout, screen capture |
-| `Sources/Views.swift` | Clock panel and Settings window (SwiftUI) |
+| `Sources/Views.swift` | Clock panel, Settings window and run review (SwiftUI) |
 | `Sources/App.swift` | Menu bar, hot keys, wiring |
 | `Sources/Core.swift` | Settings, talks, persistence |
 | `Sources/main.swift` | Command line |

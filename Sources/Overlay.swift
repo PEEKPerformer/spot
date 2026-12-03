@@ -146,6 +146,9 @@ final class Overlay {
     private var visible = false                // something is on screen (may outlast the button)
     private var pinned = false
     private var modeBeforePin: PointerMode?
+    /// Zoom strength set from the remote this session; the saved setting when nil.
+    private var zoomBoost: Double?
+    private var zoomLevel: CGFloat { CGFloat(max(zoomBoost ?? settings.zoomFactor, 1)) }
     private var linger: DispatchWorkItem?
     private var history: [(CGPoint, CFTimeInterval)] = []
     private var trailTimer: Timer?
@@ -182,7 +185,7 @@ final class Overlay {
 
     /// One line for troubleshooting (`spot where`).
     var debugState: String {
-        "mode=\(mode.rawValue) visible=\(visible) pinned=\(pinned) pointing=\(pointing) pos=\(Int(position.x)),\(Int(position.y)) window=\(window != nil) capture.allowed=\(ScreenFeed.allowed) preflight=\(CGPreflightScreenCaptureAccess()) feed.running=\(feed.running) frame=\(feed.latest != nil) lens.opacity=\(lens.opacity)"
+        "mode=\(mode.rawValue) zoom=\(String(format: "%.2f", Double(zoomLevel))) visible=\(visible) pinned=\(pinned) pointing=\(pointing) pos=\(Int(position.x)),\(Int(position.y)) window=\(window != nil) capture.allowed=\(ScreenFeed.allowed) preflight=\(CGPreflightScreenCaptureAccess()) feed.running=\(feed.running) frame=\(feed.latest != nil) lens.opacity=\(lens.opacity)"
     }
 
     /// The pointer style in use right now (double-click cycles it without touching the saved setting).
@@ -352,6 +355,36 @@ final class Overlay {
         }
     }
 
+    /// Switch what holding the top button shows: the zoom lens, or the usual pointer. The
+    /// zoom then shows only while the button is held. A short preview confirms the switch.
+    func swapZoom() {
+        guard window != nil else { return }
+        linger?.cancel()
+        if pinned { unpin() }
+        if mode.magnifies {
+            if visible { show(false, animated: false) }
+            mode = settings.pointerMode.magnifies ? .laser : settings.pointerMode
+        } else {
+            guard needFeed() else { return }
+            if visible { show(false, animated: false) }
+            mode = .lens
+        }
+        style()
+        prewarm()
+        if pointing {
+            show(true)
+            return
+        }
+        anchor()
+        show(true)
+        let work = DispatchWorkItem { [weak self] in
+            guard let self = self, !self.pointing, !self.pinned else { return }
+            self.show(false)
+        }
+        linger = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.7, execute: work)
+    }
+
     /// Zoom on, hands-free, or off again. While it is on, holding the top button moves it.
     /// Turning it off goes back to whatever pointer style was in use before.
     func togglePin(_ style: PointerMode = .lens) {
@@ -387,6 +420,17 @@ final class Overlay {
         if pointing { show(true) }
     }
 
+    /// A zoom is on screen, so tilting can change its strength.
+    var zoomOn: Bool { visible && mode.magnifies }
+
+    /// Tilt from the remote while a zoom is on: up zooms in, down zooms out.
+    func nudgeZoom(_ dy: Int) {
+        guard zoomOn else { return }
+        let z = (zoomBoost ?? settings.zoomFactor) * exp(Double(-dy) * 0.0006)
+        zoomBoost = min(max(z, 1.2), 8)
+        place()
+    }
+
     /// Drop any zoom that is pinned or lingering (the slide is changing).
     func dismissZoom() {
         linger?.cancel()
@@ -408,7 +452,7 @@ final class Overlay {
         let speed = hypot(velocity.dx, velocity.dy)
         var gain = CGFloat(settings.pointerSpeed) * (w.frame.width / 1920) * (1.1 + min(speed, 40) / 40 * 1.3)
         // Inside a magnified view the same hand movement would cover far too much ground.
-        if visible && mode.magnifies { gain /= CGFloat(max(settings.zoomFactor, 1)).squareRoot() }
+        if visible && mode.magnifies { gain /= zoomLevel.squareRoot() }
         position.x = min(max(position.x + velocity.dx * gain, 0), w.frame.width)
         position.y = min(max(position.y - velocity.dy * gain, 0), w.frame.height)
         if pointing {
@@ -449,7 +493,7 @@ final class Overlay {
 
     /// The part of the screen the full-screen zoom shows, in unit coordinates.
     private func zoomRect() -> CGRect {
-        let z = CGFloat(max(settings.zoomFactor, 1))
+        let z = zoomLevel
         let size = root.bounds.size
         guard size.width > 0, size.height > 0 else { return CGRect(x: 0, y: 0, width: 1, height: 1) }
         let w = 1 / z
@@ -480,7 +524,7 @@ final class Overlay {
             dim.path = hole(CGFloat(settings.spotlightRadius))
         case .lens:
             let glass = CGFloat(settings.lensSize)
-            let z = CGFloat(max(settings.zoomFactor, 1))
+            let z = zoomLevel
             lens.position = position
             if size.width > 0 && size.height > 0 {
                 // The layer's unit space matches the window's: origin bottom-left (checked on screen).
@@ -642,6 +686,7 @@ final class Overlay {
         linger?.cancel()
         pinned = false
         modeBeforePin = nil
+        zoomBoost = nil
         pointerUp()
         if visible { show(false, animated: false) }
         if stroke != nil { inkUp() }

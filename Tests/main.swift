@@ -1,0 +1,250 @@
+// Tests for the pacing logic: plans, ahead/behind, buzz rules, run records.
+// Run with ./test.sh. No test framework: each check prints a line, and the process exits
+// non-zero if any failed.
+
+import Foundation
+
+var failures = 0
+
+func check(_ ok: @autoclosure () -> Bool, _ what: String, line: Int = #line) {
+    if ok() {
+        print("ok    \(what)")
+    } else {
+        failures += 1
+        print("FAIL  \(what)  (line \(line))")
+    }
+}
+
+func near(_ a: Double?, _ b: Double, _ tolerance: Double = 0.01) -> Bool {
+    a.map { abs($0 - b) <= tolerance } ?? false
+}
+
+final class FakeClock {
+    var t = Date(timeIntervalSince1970: 1_000_000)
+}
+
+/// A running session on a fake clock, with every buzz it sends recorded.
+final class Rig {
+    let clock = FakeClock()
+    let session: Session
+    var buzzes: [[UInt8]] = []
+
+    init(_ talk: Talk?, mode: Session.Mode = .presenting, armed: Bool = false) {
+        let c = clock
+        session = Session(now: { c.t })
+        session.onBuzz = { [unowned self] in self.buzzes.append($0.pulses) }
+        session.start(mode, talk: talk, armed: armed)
+        buzzes = []                    // drop the "clock started" tick
+    }
+
+    /// Move the clock to `seconds` after the start and let the session notice.
+    func at(_ seconds: Double) {
+        clock.t = Date(timeIntervalSince1970: 1_000_000 + seconds)
+        session.tick()
+    }
+
+    func take() -> [[UInt8]] {
+        defer { buzzes = [] }
+        return buzzes
+    }
+}
+
+func evenTalk(slides: Int, minutes: Double, nudge: Double = 15, cues: [Double] = []) -> Talk {
+    var t = Talk()
+    t.mainSlides = slides
+    t.targetMinutes = minutes
+    t.nudgeSeconds = nudge
+    t.cueMinutes = cues
+    return t
+}
+
+let short: [UInt8] = [0, 0], triple: [UInt8] = [0, 0, 0], long: [UInt8] = [3], timeUp: [UInt8] = [3, 3, 3]
+
+// MARK: even pace from the slide number
+
+do {
+    let r = Rig(evenTalk(slides: 40, minutes: 40, nudge: 0))
+    r.session.setSlide(1, total: 110)
+    r.at(30)
+    check(near(r.session.pace, 0), "inside the slide's minute is on pace")
+    check(near(r.session.slack, 30), "30 s of slack left on slide 1")
+    r.at(90)
+    check(near(r.session.pace, 30), "30 s past the end of slide 1 is 30 s behind")
+    check(r.session.expected == 2, "the plan expects slide 2 by 1:30")
+    r.session.setSlide(5, total: 110)
+    check(near(r.session.pace, -150), "reaching slide 5 at 1:30 is 2:30 ahead")
+    check(r.session.positionText == "Slide 5 of 40", "position counts main slides, not the deck")
+    r.session.setSlide(41, total: 110)
+    check(r.session.pace == nil && r.session.pastEnd, "backup slides are not paced")
+}
+
+do {
+    let r = Rig(evenTalk(slides: 0, minutes: 10, nudge: 0))
+    r.session.setSlide(1, total: nil)
+    check(r.session.plan == nil, "no end slide and no deck size means no plan")
+    r.session.setSlide(1, total: 20)
+    check(r.session.plan?.count == 20, "the deck size stands in for a missing end slide")
+}
+
+// MARK: sections
+
+do {
+    var t = Talk()
+    t.sections = [TalkSection(name: "Body", lastSlide: 6, minutes: 4), TalkSection(name: "Intro", lastSlide: 2, minutes: 1)]
+    t.nudgeSeconds = 0
+    check(t.allotments(total: nil) ?? [] == [30, 30, 60, 60, 60, 60], "sections split their minutes across their slides")
+    check(near(t.target, 300), "the talk is as long as its sections")
+    check(t.lastSlide == 6, "the last section sets the last slide")
+    check(t.section(forSlide: 2)?.name == "Intro" && t.section(forSlide: 3)?.name == "Body", "slides map to sections")
+    let r = Rig(t)
+    r.session.setSlide(3, total: 50)
+    r.at(60)
+    check(near(r.session.pace, 0), "slide 3 starts at 1:00, when the intro's minute is spent")
+    r.at(125)
+    check(near(r.session.pace, 5), "slide 3 ends at 2:00")
+}
+
+// MARK: nudges
+
+do {
+    let r = Rig(evenTalk(slides: 10, minutes: 10, nudge: 15))
+    r.session.setSlide(1, total: 10)
+    r.at(74)
+    check(r.take().isEmpty, "no nudge at 14 s behind")
+    r.at(75)
+    check(r.take() == [short], "two short buzzes at the threshold")
+    r.at(89)
+    check(r.take().isEmpty, "no repeat until the lag doubles")
+    r.at(90)
+    check(r.take() == [triple], "three short buzzes at twice the threshold")
+    r.at(119)
+    check(r.take().isEmpty, "quiet between doublings")
+    r.at(120)
+    check(r.take() == [triple], "three again at four times the threshold")
+    r.at(150)
+    r.session.setSlide(2, total: 10)          // now 30 s behind instead of 90
+    r.at(179)
+    check(r.take().isEmpty, "moving on does not buzz, and resets the bar to the new lag")
+    r.at(180)
+    check(r.take() == [triple], "falling further behind after moving on buzzes again")
+    r.session.setSlide(4, total: 10)          // back on pace
+    r.at(254)
+    check(r.take().isEmpty, "back on pace is quiet")
+    r.at(255)
+    check(r.take() == [short], "and the threshold applies afresh")
+}
+
+do {
+    let r = Rig(evenTalk(slides: 10, minutes: 10, nudge: 15), mode: .rehearsing)
+    r.session.setSlide(1, total: 10)
+    r.at(200)
+    check(r.take().isEmpty && r.session.pace == nil, "a rehearsal is never nudged")
+}
+
+// MARK: time cues
+
+do {
+    let r = Rig(evenTalk(slides: 0, minutes: 5, nudge: 0, cues: [2, 1, 10]))
+    r.at(1)
+    check(r.take().isEmpty, "a cue longer than the talk is ignored")
+    r.at(179)
+    check(r.take().isEmpty, "no cue before two minutes left")
+    r.at(180)
+    check(r.take() == [long], "one long buzz at two minutes left")
+    r.at(200)
+    check(r.take().isEmpty, "a cue fires once")
+    r.at(240)
+    check(r.take() == [long], "one long buzz at one minute left")
+    r.at(300)
+    check(r.take() == [timeUp], "three long buzzes when time is up")
+    r.at(400)
+    check(r.take().isEmpty, "time up fires once")
+}
+
+// MARK: rehearsal by presses of Next
+
+do {
+    var t = Talk()
+    t.targetMinutes = 40.0 / 60
+    t.steps = [10, 20, 30]
+    t.rehearsedDuration = 40
+    t.nudgeSeconds = 0
+    let r = Rig(t)
+    check(r.session.plan?.count == 4 && r.session.plan?.bySlide == false, "a press rehearsal has one position per press, plus the first")
+    r.at(5)
+    r.session.advance()
+    check(near(r.session.pace, -5), "pressing Next at 0:05 when rehearsed at 0:10 is 5 s ahead")
+    r.at(25)
+    check(near(r.session.pace, 5), "still on step 2 at 0:25 when rehearsed until 0:20 is 5 s behind")
+    t.targetMinutes = 80.0 / 60
+    check(near(t.leave(0), 20), "scaling to the target stretches the rehearsal")
+}
+
+// MARK: the clock
+
+do {
+    let r = Rig(nil, armed: true)
+    check(r.session.armed && !r.session.running, "an armed session waits")
+    r.at(30)
+    check(near(r.session.elapsed, 0), "no time passes while armed")
+    r.session.advance()
+    check(r.session.running && r.session.step == 1, "the first press starts the clock and counts")
+    r.at(40)
+    check(near(r.session.elapsed, 10), "the clock runs from the first press")
+    r.session.toggleClock()
+    r.at(100)
+    check(near(r.session.elapsed, 10), "a paused clock holds")
+    r.session.toggleClock()
+    r.at(105)
+    check(near(r.session.elapsed, 15), "and resumes from where it stopped")
+}
+
+// MARK: run records
+
+do {
+    let r = Rig(nil, mode: .rehearsing)
+    r.session.setSlide(1, total: 9)
+    r.at(10); r.session.setSlide(2, total: 9)
+    r.at(25); r.session.setSlide(4, total: 9)
+    r.at(30)
+    let run = r.session.stop()
+    check(run.bySlide && run.steps.count == 3, "a rehearsal with slide numbers is stored per slide")
+    check(near(run.steps[0], 10) && near(run.steps[1], 25) && near(run.steps[2], 25), "a skipped slide takes no time")
+    check(run.slideSeconds.count == 4 && near(run.slideSeconds[0], 10) && near(run.slideSeconds[1], 15)
+          && near(run.slideSeconds[2], 0) && near(run.slideSeconds[3], 5), "time on each slide is recorded")
+    check(near(run.duration, 30), "the run knows how long it was")
+}
+
+do {
+    let r = Rig(nil, mode: .rehearsing)
+    r.at(4); r.session.advance()
+    r.at(9); r.session.advance()
+    r.at(12)
+    let run = r.session.stop()
+    check(!run.bySlide && run.steps.count == 2, "without slide numbers the rehearsal is stored per press")
+    check(run.slideSeconds.count == 3 && near(run.slideSeconds[0], 4) && near(run.slideSeconds[1], 5) && near(run.slideSeconds[2], 3),
+          "time between presses is recorded")
+}
+
+do {
+    let r = Rig(evenTalk(slides: 3, minutes: 3))
+    r.session.setSlide(1, total: 3)
+    r.at(100); r.session.setSlide(2, total: 3)
+    r.at(110); r.session.setSlide(1, total: 3)
+    r.at(120)
+    let run = r.session.stop()
+    check(near(run.slideSeconds[0], 110) && near(run.slideSeconds[1], 10), "going back adds to the time on that slide")
+    check(run.planSeconds == [60, 60, 60], "the plan is saved with the run")
+}
+
+// MARK: saved files
+
+do {
+    let old = #"{"id":"0E4B0D09-1209-4EAB-9A5E-000000000001","name":"Old","targetMinutes":7,"cueMinutes":[2],"nudgeSeconds":15,"steps":[],"rehearsedDuration":0,"scaleToTarget":true}"#
+    let t: Talk? = lenient(old.data(using: .utf8)!, fallback: Talk())
+    check(t?.name == "Old" && t?.targetMinutes == 7 && t?.sections.isEmpty == true && t?.mainSlides == 0,
+          "a talk saved by an older build still loads")
+}
+
+print(failures == 0 ? "\nall passed" : "\n\(failures) failed")
+exit(failures == 0 ? 0 : 1)

@@ -26,6 +26,12 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
     private var armedHold = false
     private var taking = false
     private var askedForAccessibility = false
+    /// Next is held with a zoom on screen: tilting changes the zoom strength.
+    private var zoomTilt = false
+    private var zoomTiltShowed = false
+    /// The running session was started by Figma entering present mode.
+    private var autoStarted = false
+    private var autoStop: DispatchWorkItem?
     private var mouseMonitor: Any?
     private var lastMouse = Date.distantPast
     /// In a session: keep the cursor hidden except while the mouse or trackpad is in use.
@@ -72,6 +78,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
                 }
                 self.session.setSlide(slide, total: total)
             }.store(in: &bag)
+        figma.$presenting.removeDuplicates().receive(on: DispatchQueue.main)
+            .sink { [unowned self] on in self.figmaPresenting(on) }.store(in: &bag)
         figma.start()
 
         registerHotKeys()
@@ -86,6 +94,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
             if self.autoHide && !self.cursor.hidden && Date().timeIntervalSince(self.lastMouse) > 2.5 { self.cursor.set(true) }
             self.cursor.reassert()
             self.refresh()
+            if self.session.active {
+                let w = (self.session.armed || self.session.elapsed < 12) ? self.preflight() : []
+                if w != self.session.warnings { self.session.warnings = w }
+            }
         }
         every(600) { [unowned self] in self.remote.readBattery() }
         every(20) { [unowned self] in self.guardOwnership() }
@@ -180,6 +192,19 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
                     self.armedHold = false
                     return
                 }
+                // With a zoom on screen, or the zoom armed on the top button, holding Next
+                // shows it and tilting changes its strength.
+                if b == .next && down && (self.overlay.zoomOn || self.overlay.currentMode.magnifies) {
+                    self.zoomTilt = true
+                    self.zoomTiltShowed = !self.overlay.zoomOn
+                    if self.zoomTiltShowed { self.overlay.pointerDown() }
+                    return
+                }
+                if b == .next && !down && self.zoomTilt {
+                    self.zoomTilt = false
+                    if self.zoomTiltShowed { self.overlay.pointerUp(sync: false) }
+                    return
+                }
                 self.perform(b == .next ? self.store.settings.holdNext : self.store.settings.holdBack, down)
             }
         }
@@ -189,6 +214,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
                 return
             }
             guard !self.armedHold else { return }
+            if self.zoomTilt {
+                self.overlay.nudgeZoom(dy)
+                return
+            }
             switch b == .next ? self.store.settings.holdNext : self.store.settings.holdBack {
             case .draw: self.overlay.move(dx, dy)
             case .volume: self.tiltVolume(dy)
@@ -202,6 +231,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
             case .cyclePointer: self.overlay.cycleMode()
             case .blackout: self.overlay.setBlackout(!self.overlay.blackedOut)
             case .toggleCursor: self.toggleCursor("remote")
+            case .zoomSwap: self.overlay.swapZoom()
             case .pinZoom: self.overlay.togglePin(.lens)
             case .pinFull: self.overlay.togglePin(.zoom)
             }
@@ -312,8 +342,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
     func startSession(_ mode: Session.Mode) {
         guard !session.active else { return }
         let s = store.settings
-        session.start(mode, talk: store.selectedTalk, armed: s.armedStart)
+        session.start(mode, talk: talkForOpenDeck(), armed: s.armedStart)
         armedHold = false
+        zoomTilt = false
+        autoStarted = false
         cursorBefore = cursor.hidden
         if s.hideCursor {
             cursor.set(true)
@@ -332,10 +364,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
         }
         runShortcut(s.startShortcut)
         figma.interval = 0.4
-        if !figma.trusted && !askedForAccessibility {
-            askedForAccessibility = true
-            session.notice = "Figma slide tracking is off: see Settings, Talks"
-        }
+        session.warnings = preflight()
         showHUD()
         updateOwnership()
         refresh()
@@ -345,6 +374,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
         guard session.active else { return }
         let mode = session.mode
         let record = session.stop()
+        autoStarted = false
+        autoStop?.cancel()
         demo?.invalidate()
         overlay.reset()
         hud.hide()
@@ -358,8 +389,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
         }
         runShortcut(store.settings.stopShortcut)
         figma.interval = 2
-        store.lastRun = record
+        store.add(record)
         if mode == .rehearsing && !record.steps.isEmpty { saveRehearsal(record) }
+        // After a rehearsal, go straight to how the time was spent. Never after a real talk:
+        // a window must not pop up in front of an audience.
+        if mode == .rehearsing && record.duration >= 5 { openSettings(tab: SettingsTab.review.rawValue) }
         updateOwnership()
         refresh()
     }
@@ -379,7 +413,66 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
         store.update(talk)
         store.settings.selectedTalk = talk.id
         log("rehearsal saved to \"\(talk.name)\": \(run.steps.count) \(run.bySlide ? "slide changes" : "presses") in \(mmss(run.duration))")
-        openSettings()
+    }
+
+    /// The talk for a session: the one linked to the deck Figma has open, else the selected
+    /// one, unless that belongs to a different deck.
+    private func talkForOpenDeck() -> Talk? {
+        let key = figma.deckKey
+        if !key.isEmpty, let linked = store.talks.first(where: { $0.figmaKey == key }) {
+            if store.settings.selectedTalk != linked.id { store.settings.selectedTalk = linked.id }
+            return linked
+        }
+        guard let chosen = store.selectedTalk else { return nil }
+        return chosen.figmaKey.isEmpty || key.isEmpty ? chosen : nil
+    }
+
+    /// Figma entered or left present mode.
+    private func figmaPresenting(_ on: Bool) {
+        autoStop?.cancel()
+        guard store.settings.autoSession else { return }
+        if on {
+            guard !session.active else { return }
+            log("Figma is presenting \"\(figma.deckName)\": starting a session")
+            startSession(.presenting)
+            autoStarted = true
+        } else if session.active && autoStarted {
+            // Figma's page reloads on the way into present mode, so wait before believing it has left.
+            let work = DispatchWorkItem { [weak self] in
+                guard let self = self, !self.figma.presenting, self.session.active, self.autoStarted else { return }
+                log("Figma left present mode: ending the session")
+                self.stopSession()
+            }
+            autoStop = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 4, execute: work)
+        }
+    }
+
+    /// What could go wrong with this session, checked before the clock starts.
+    private func preflight() -> [String] {
+        var out: [String] = []
+        let s = store.settings
+        if !remote.connected {
+            out.append("Remote asleep: press a button to wake it")
+        } else if let b = remote.battery, b <= 20 {
+            out.append("Remote battery at \(b)%")
+        }
+        if !figma.trusted {
+            out.append("Cannot read Figma: see Settings, Setup")
+        } else if !figma.running {
+            out.append("Figma is not open: pace counts presses of Next")
+        }
+        if session.talk == nil {
+            out.append("No talk for this deck: clock only")
+        } else if session.plan == nil, figma.slide != nil, session.talk?.lastSlide == 0, figma.total == nil {
+            out.append("No last slide set: pace starts at the first slide change")
+        }
+        if Screens.presenter(s.audienceScreen) == nil && !s.hudOnSingleScreen {
+            out.append("One display: this panel is hidden")
+        }
+        let wantsZoom = [.zoomSwap, .pinZoom, .pinFull].contains(s.doubleClick) || s.pointerMode.magnifies
+        if wantsZoom && !ScreenFeed.allowed { out.append("Zoom needs Screen Recording: see Settings, Setup") }
+        return out
     }
 
     private func showHUD() {
@@ -531,6 +624,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
         } else if !figma.trusted {
             menu.addItem(withTitle: "Figma: needs Accessibility", action: nil, keyEquivalent: "")
         }
+        if !store.runs.isEmpty { _ = add("Review Last Run", #selector(menuReview)) }
         _ = add("Settings…", #selector(menuSettings), ",", [.command])
         menu.addItem(.separator())
         _ = add("Quit Spot", #selector(menuQuit), "q", [.command])
@@ -541,6 +635,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
     @objc private func menuStop() { stopSession() }
     @objc private func menuCursor() { toggleCursor("menu") }
     @objc private func menuSettings() { openSettings() }
+    @objc private func menuReview() { openSettings(tab: SettingsTab.review.rawValue) }
     @objc private func menuTalk(_ sender: NSMenuItem) { store.settings.selectedTalk = sender.representedObject as? UUID }
     @objc private func menuStyle(_ sender: NSMenuItem) {
         if let raw = sender.representedObject as? String, let m = PointerMode(rawValue: raw) { store.settings.pointerMode = m }
@@ -557,7 +652,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
 
     func openSettings(tab: Int = 0) {
         if settingsWindow == nil {
-            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 660, height: 640),
+            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 720, height: 660),
                              styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
             w.title = "Spot"
             w.isReleasedWhenClosed = false

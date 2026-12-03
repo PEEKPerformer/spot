@@ -51,8 +51,8 @@ enum HoldAction: String, Choice {
     var title: String {
         switch self {
         case .none: return "Do nothing"
-        case .pinZoom: return "Zoom lens on or off"
-        case .pinFull: return "Full zoom on or off"
+        case .pinZoom: return "Zoom lens, hands-free, on or off"
+        case .pinFull: return "Full zoom, hands-free, on or off"
         case .cyclePointer: return "Switch pointer style"
         case .draw: return "Draw on the screen"
         case .blackout: return "Black out the screen"
@@ -64,12 +64,13 @@ enum HoldAction: String, Choice {
 }
 
 enum DoubleAction: String, Choice {
-    case none, cyclePointer, blackout, toggleCursor, pinZoom, pinFull
+    case none, zoomSwap, cyclePointer, blackout, toggleCursor, pinZoom, pinFull
     var title: String {
         switch self {
         case .none: return "Do nothing"
-        case .pinZoom: return "Zoom lens on or off"
-        case .pinFull: return "Full zoom on or off"
+        case .zoomSwap: return "Laser or zoom lens (hold to show)"
+        case .pinZoom: return "Zoom lens, hands-free, on or off"
+        case .pinFull: return "Full zoom, hands-free, on or off"
         case .cyclePointer: return "Switch pointer style"
         case .blackout: return "Black out the screen"
         case .toggleCursor: return "Show or hide the cursor"
@@ -133,7 +134,7 @@ struct Settings: Codable, Equatable {
 
     var holdNext = HoldAction.draw
     var holdBack = HoldAction.blackout
-    var doubleClick = DoubleAction.pinZoom
+    var doubleClick = DoubleAction.zoomSwap
     var navKeys = NavKeys.native
     var inkFade = 4.0
     var inkWidth = 5.0
@@ -146,6 +147,8 @@ struct Settings: Codable, Equatable {
     var hudOnSingleScreen = false
     var menuBarTimer = true
     var ownership = Ownership.presenting
+    /// Start and stop a session by itself when Figma enters and leaves present mode.
+    var autoSession = true
     var startShortcut = ""
     var stopShortcut = ""
     var buzzStrength = 128.0
@@ -173,10 +176,25 @@ func lenient<T: Codable>(_ over: [String: Any], fallback: T) -> T? {
 
 // MARK: - Talks
 
+/// A stretch of the talk with its own time budget, shared evenly by its slides.
+struct TalkSection: Codable, Identifiable, Equatable {
+    var id = UUID()
+    var name = "Section"
+    var lastSlide = 1
+    var minutes = 5.0
+}
+
 struct Talk: Codable, Identifiable, Equatable {
     var id = UUID()
     var name = "New talk"
     var targetMinutes = 10.0
+    /// Optional sections, each ending on a slide. When there are any, they set the last
+    /// slide and the length of the talk between them.
+    var sections: [TalkSection] = []
+    /// The Figma deck this talk belongs to (the key in its URL), so presenting that deck
+    /// picks this talk. Empty means any deck.
+    var figmaKey = ""
+    var figmaName = ""
     /// Buzz when this many minutes remain.
     var cueMinutes: [Double] = [5, 1]
     /// Nudge when this many seconds behind the rehearsed pace.
@@ -193,7 +211,30 @@ struct Talk: Codable, Identifiable, Equatable {
     /// paced. 0 means the whole deck.
     var mainSlides = 0
 
-    var target: Double { targetMinutes * 60 }
+    var orderedSections: [TalkSection] { sections.sorted { $0.lastSlide < $1.lastSlide } }
+    var target: Double { sections.isEmpty ? targetMinutes * 60 : sections.reduce(0) { $0 + $1.minutes } * 60 }
+    /// The last slide that is paced.
+    var lastSlide: Int { sections.isEmpty ? mainSlides : (sections.map { $0.lastSlide }.max() ?? 0) }
+
+    func section(forSlide n: Int) -> TalkSection? { orderedSections.first { n <= $0.lastSlide } }
+
+    /// Seconds allowed for each paced slide, first slide first. `total` is the size of
+    /// the deck, used when the talk does not say where it ends.
+    func allotments(total: Int?) -> [Double]? {
+        if !sections.isEmpty {
+            var out: [Double] = []
+            var done = 0
+            for s in orderedSections where s.lastSlide > done {
+                let n = s.lastSlide - done
+                out += Array(repeating: s.minutes * 60 / Double(n), count: n)
+                done = s.lastSlide
+            }
+            return out.isEmpty ? nil : out
+        }
+        let n = mainSlides > 0 ? mainSlides : (total ?? 0)
+        guard n > 0, target > 0 else { return nil }
+        return Array(repeating: target / Double(n), count: n)
+    }
     var hasRehearsal: Bool { !steps.isEmpty && rehearsedDuration > 0 }
     var scale: Double { scaleToTarget && rehearsedDuration > 0 ? target / rehearsedDuration : 1 }
 
@@ -214,44 +255,62 @@ struct Plan {
 
 extension Talk {
     /// A rehearsal wins when there is one. Otherwise, with a slide number to go on, the
-    /// plan is an even pace: the talk's length divided across its main slides.
+    /// plan is a budget per slide: from the sections, or the talk's length split evenly.
     func plan(slideKnown: Bool, total: Int?) -> Plan? {
         if hasRehearsal {
             return Plan(count: steps.count + 1, bySlide: rehearsedBySlide && slideKnown, arrive: arrive, leave: leave)
         }
-        let n = mainSlides > 0 ? mainSlides : (total ?? 0)
-        guard slideKnown, n > 0, target > 0 else { return nil }
-        let per = target / Double(n)
+        guard slideKnown, let allot = allotments(total: total) else { return nil }
+        var edges = [0.0]
+        for a in allot { edges.append(edges[edges.count - 1] + a) }
+        let n = allot.count
         return Plan(count: n, bySlide: true,
-                    arrive: { Double(min(max($0, 0), n)) * per },
-                    leave: { Double(min(max($0, 0) + 1, n)) * per })
+                    arrive: { edges[min(max($0, 0), n)] },
+                    leave: { edges[min(max($0, 0) + 1, n)] })
     }
 }
 
-struct RunRecord: Codable, Equatable {
+struct RunRecord: Codable, Equatable, Identifiable {
+    var id = UUID()
     var date = Date()
     var talk: UUID?
+    var talkName = ""
+    var mode = "presenting"
+    var target = 0.0
     var steps: [Double] = []
     var duration = 0.0
     var bySlide = false
+    /// Seconds spent at each position (slide 1 first), and what the plan allowed for each.
+    var slideSeconds: [Double] = []
+    var planSeconds: [Double] = []
+    /// Positions are Figma slide numbers; otherwise they are presses of Next.
+    var positionsAreSlides = false
 }
 
 final class Store: ObservableObject {
     static let shared = Store()
     private let settingsURL = supportDir.appendingPathComponent("settings.json")
     private let talksURL = supportDir.appendingPathComponent("talks.json")
-    private let runURL = supportDir.appendingPathComponent("lastrun.json")
+    private let runsURL = supportDir.appendingPathComponent("runs.json")
 
     @Published var settings: Settings { didSet { if settings != oldValue { write(settings, settingsURL) } } }
     @Published var talks: [Talk] { didSet { if talks != oldValue { write(talks, talksURL) } } }
-    @Published var lastRun: RunRecord? { didSet { if lastRun != oldValue { write(lastRun, runURL) } } }
+    /// Past sessions, oldest first, for the review.
+    @Published var runs: [RunRecord] { didSet { if runs != oldValue { write(runs, runsURL) } } }
+    var lastRun: RunRecord? { runs.last }
+
+    func add(_ run: RunRecord) {
+        guard run.duration >= 5 else { return }       // ignore accidental starts
+        runs = Array((runs + [run]).suffix(40))
+    }
 
     private init() {
         try? FileManager.default.createDirectory(at: supportDir, withIntermediateDirectories: true)
         settings = Settings.load(from: settingsURL)
         let saved = (try? Data(contentsOf: talksURL)).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [[String: Any]] } ?? []
         talks = saved.compactMap { lenient($0, fallback: Talk()) }
-        lastRun = (try? Data(contentsOf: runURL)).flatMap { lenient($0, fallback: RunRecord()) }
+        let past = (try? Data(contentsOf: runsURL)).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [[String: Any]] } ?? []
+        runs = past.compactMap { lenient($0, fallback: RunRecord()) }
     }
 
     private func write<T: Encodable>(_ value: T, _ url: URL) {

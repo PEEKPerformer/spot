@@ -1,6 +1,7 @@
 // The presenter's private head-up display and the settings window.
 
 import AppKit
+import IOKit.hid
 import SwiftUI
 
 // MARK: - Head-up display
@@ -23,38 +24,69 @@ struct HUDView: View {
         return .white
     }
 
+    private var showWarnings: Bool { !session.warnings.isEmpty && (session.armed || session.elapsed < 12) }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(mmss(session.elapsed))
-                    .font(.system(size: 44, weight: .semibold, design: .rounded).monospacedDigit())
-                    .foregroundColor(timeColor)
-                Spacer()
-                if let left = session.remaining {
-                    VStack(alignment: .trailing, spacing: 0) {
-                        Text(left >= 0 ? mmss(left) : "+" + mmss(left))
-                            .font(.system(size: 20, weight: .medium, design: .rounded).monospacedDigit())
-                            .foregroundColor(timeColor)
-                        Text(left >= 0 ? "left" : "over").font(.caption).foregroundColor(.secondary)
+            clockRow
+            if let talk = session.talk, talk.target > 0 { progressBar(talk) }
+            paceRow
+            if !session.notice.isEmpty {
+                Text(session.notice).font(.system(size: 12)).foregroundColor(.yellow)
+            }
+            if showWarnings {
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(session.warnings, id: \.self) { w in
+                        Label(w, systemImage: "exclamationmark.triangle.fill")
                     }
                 }
+                .font(.system(size: 11)).foregroundColor(.orange)
             }
-            if let talk = session.talk, talk.target > 0 {
-                GeometryReader { geo in
-                    ZStack(alignment: .leading) {
-                        Capsule().fill(Color.white.opacity(0.15))
-                        Capsule().fill(timeColor.opacity(0.9))
-                            .frame(width: geo.size.width * CGFloat(min(session.elapsed / talk.target, 1)))
-                        if let plan = session.plan, !session.pastEnd {
-                            // Where the plan says the current slide should end.
-                            Rectangle().fill(Color.white)
-                                .frame(width: 2, height: 10)
-                                .offset(x: geo.size.width * CGFloat(min(plan.leave(session.position) / talk.target, 1)) - 1)
-                        }
-                    }
+            footer
+        }
+        .padding(14)
+        .frame(width: 320)
+        .background(RoundedRectangle(cornerRadius: 14).fill(Color.black.opacity(0.86)))
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.white.opacity(0.12)))
+        .environment(\.colorScheme, .dark)
+    }
+
+    private var clockRow: some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(mmss(session.elapsed))
+                .font(.system(size: 44, weight: .semibold, design: .rounded).monospacedDigit())
+                .foregroundColor(timeColor)
+            Spacer()
+            if let left = session.remaining {
+                VStack(alignment: .trailing, spacing: 0) {
+                    Text(left >= 0 ? mmss(left) : "+" + mmss(left))
+                        .font(.system(size: 20, weight: .medium, design: .rounded).monospacedDigit())
+                        .foregroundColor(timeColor)
+                    Text(left >= 0 ? "left" : "over").font(.caption).foregroundColor(.secondary)
                 }
-                .frame(height: 6)
             }
+        }
+    }
+
+    private func progressBar(_ talk: Talk) -> some View {
+        GeometryReader { geo in
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color.white.opacity(0.15))
+                Capsule().fill(timeColor.opacity(0.9))
+                    .frame(width: geo.size.width * CGFloat(min(session.elapsed / talk.target, 1)))
+                if let plan = session.plan, !session.pastEnd {
+                    // Where the plan says the current slide should end.
+                    Rectangle().fill(Color.white)
+                        .frame(width: 2, height: 10)
+                        .offset(x: geo.size.width * CGFloat(min(plan.leave(session.position) / talk.target, 1)) - 1)
+                }
+            }
+        }
+        .frame(height: 6)
+    }
+
+    private var paceRow: some View {
+        VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 10) {
                 if session.pace != nil {
                     Label(session.paceText, systemImage: "metronome.fill").foregroundColor(paceColor)
@@ -62,43 +94,48 @@ struct HUDView: View {
                 if !session.positionText.isEmpty {
                     Text(session.positionText).foregroundColor(.secondary)
                 }
-                if let e = session.expected, (session.pace ?? 0) > 3 {
-                    Text("plan: \(e)").foregroundColor(.secondary)
-                }
                 Spacer()
                 if session.mode == .rehearsing {
                     Label("Rehearsing", systemImage: "record.circle").foregroundColor(.red)
                 }
             }
-            .font(.system(size: 13, weight: .medium))
-            if !session.notice.isEmpty {
-                Text(session.notice).font(.system(size: 12)).foregroundColor(.yellow)
-            }
             HStack(spacing: 10) {
-                if remote.connected {
-                    Label(remote.battery.map { "\($0)%" } ?? "Remote", systemImage: "battery.75")
-                        .foregroundColor((remote.battery ?? 100) <= 20 ? .red : .secondary)
-                } else {
-                    Label("Remote not connected", systemImage: "exclamationmark.triangle.fill").foregroundColor(.red)
+                if let slack = session.slack {
+                    // How long this slide can still take before the talk is behind.
+                    Text(slack > 0 ? "Next slide in \(mmss(slack))" : "Move on: plan is on slide \(session.expected ?? 0)")
+                        .foregroundColor(slack > 10 ? .secondary : paceColor)
                 }
                 Spacer()
-                Text(Date(), style: .time).foregroundColor(.secondary)
+                if !session.sectionText.isEmpty {
+                    Text(session.sectionText).foregroundColor(.secondary).lineLimit(1)
+                }
             }
-            .font(.system(size: 11))
         }
-        .padding(14)
-        .frame(width: 300)
-        .background(RoundedRectangle(cornerRadius: 14).fill(Color.black.opacity(0.86)))
-        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.white.opacity(0.12)))
-        .environment(\.colorScheme, .dark)
+        .font(.system(size: 13, weight: .medium))
+    }
+
+    private var footer: some View {
+        HStack(spacing: 10) {
+            if remote.connected {
+                Label(remote.battery.map { "\($0)%" } ?? "Remote", systemImage: "battery.75")
+                    .foregroundColor((remote.battery ?? 100) <= 20 ? .red : .secondary)
+            } else {
+                Label("Remote asleep or not connected", systemImage: "exclamationmark.triangle.fill").foregroundColor(.red)
+            }
+            Spacer()
+            Text(Date(), style: .time).foregroundColor(.secondary)
+        }
+        .font(.system(size: 11))
     }
 }
 
 final class HUD {
     private var panel: NSPanel?
+    private var placed: NSPoint?
 
     func show(on screen: NSScreen, session: Session, remote: Remote) {
-        hide()
+        if let p = panel { placed = p.frame.origin }
+        panel?.orderOut(nil)
         let host = NSHostingView(rootView: HUDView(session: session, remote: remote))
         let size = host.fittingSize
         let p = NSPanel(contentRect: NSRect(origin: .zero, size: size),
@@ -115,12 +152,18 @@ final class HUD {
         if ProcessInfo.processInfo.environment["SPOT_HUD_CAPTURABLE"] == nil { p.sharingType = .none }
         p.contentView = host
         let f = screen.visibleFrame
-        p.setFrameOrigin(NSPoint(x: f.maxX - size.width - 24, y: f.maxY - size.height - 24))
+        // Stay where it was dragged to, as long as that is still on this screen.
+        if let o = placed, f.contains(NSPoint(x: o.x + 20, y: o.y + 20)) {
+            p.setFrameOrigin(o)
+        } else {
+            p.setFrameOrigin(NSPoint(x: f.maxX - size.width - 24, y: f.maxY - size.height - 24))
+        }
         p.orderFrontRegardless()
         panel = p
     }
 
     func hide() {
+        if let p = panel { placed = p.frame.origin }
         panel?.orderOut(nil)
         panel = nil
     }
@@ -136,6 +179,8 @@ protocol AppActions: AnyObject {
     func demoPointer()
 }
 
+enum SettingsTab: Int { case talks, pointer, buttons, presenting, setup, review }
+
 struct SettingsView: View {
     @ObservedObject var store: Store
     @ObservedObject var session: Session
@@ -147,20 +192,49 @@ struct SettingsView: View {
     var body: some View {
         TabView(selection: $tab) {
             TalksTab(store: store, session: session, figma: figma, actions: actions)
-                .tabItem { Label("Talks", systemImage: "timer") }.tag(0)
+                .tabItem { Text("Talks") }.tag(SettingsTab.talks.rawValue)
+            ReviewTab(store: store)
+                .tabItem { Text("Review") }.tag(SettingsTab.review.rawValue)
             PointerTab(store: store, actions: actions)
-                .tabItem { Label("Pointer", systemImage: "scope") }.tag(1)
+                .tabItem { Text("Pointer") }.tag(SettingsTab.pointer.rawValue)
             ButtonsTab(store: store)
-                .tabItem { Label("Buttons", systemImage: "button.programmable") }.tag(2)
+                .tabItem { Text("Buttons") }.tag(SettingsTab.buttons.rawValue)
             SessionTab(store: store)
-                .tabItem { Label("Presenting", systemImage: "play.rectangle") }.tag(3)
-            DeviceTab(store: store, remote: remote, actions: actions)
-                .tabItem { Label("Remote", systemImage: "dot.radiowaves.left.and.right") }.tag(4)
+                .tabItem { Text("Presenting") }.tag(SettingsTab.presenting.rawValue)
+            SetupTab(store: store, remote: remote, figma: figma, actions: actions)
+                .tabItem { Text("Setup") }.tag(SettingsTab.setup.rawValue)
         }
         .padding(16)
-        .frame(width: 660, height: 640)
+        .frame(width: 720, height: 660)
     }
 }
+
+/// A caption under a control.
+struct Note: View {
+    let text: String
+    var color: Color = .secondary
+    init(_ text: String, color: Color = .secondary) { self.text = text; self.color = color }
+    var body: some View {
+        Text(text).font(.caption).foregroundColor(color).fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: 470, alignment: .leading)
+    }
+}
+
+/// One labelled line in a hand-laid form.
+struct Row<Content: View>: View {
+    let label: String
+    let content: Content
+    init(_ label: String, @ViewBuilder content: () -> Content) { self.label = label; self.content = content() }
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Text(label).frame(width: 120, alignment: .trailing)
+            content
+            Spacer(minLength: 0)
+        }
+    }
+}
+
+// MARK: Talks
 
 struct TalksTab: View {
     @ObservedObject var store: Store
@@ -177,11 +251,12 @@ struct TalksTab: View {
                     ForEach(store.talks) { t in
                         VStack(alignment: .leading) {
                             Text(t.name)
-                            Text("\(mmss(t.target))" + (t.hasRehearsal ? ", rehearsed" : "")).font(.caption).foregroundColor(.secondary)
+                            Text(mmss(t.target) + (t.hasRehearsal ? ", rehearsed" : t.sections.isEmpty ? "" : ", \(t.sections.count) sections"))
+                                .font(.caption).foregroundColor(.secondary)
                         }.tag(Optional(t.id))
                     }
                 }
-                .frame(width: 180)
+                .frame(width: 170)
                 .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.secondary.opacity(0.35)))
                 HStack {
                     Button(action: add) { Image(systemName: "plus") }
@@ -190,11 +265,14 @@ struct TalksTab: View {
                 }
             }
             if let i = index {
-                TalkEditor(talk: $store.talks[i], store: store, session: session, figma: figma, actions: actions)
+                ScrollView {
+                    TalkEditor(talk: $store.talks[i], store: store, session: session, figma: figma, actions: actions)
+                        .padding(.trailing, 8)
+                }
             } else {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("No talk selected").font(.headline)
-                    Text("Without a talk, presenting just runs a clock. Add a talk to set a length, get buzzes as time runs down, and rehearse it so the remote can tell you when you fall behind.")
+                    Text("Without a talk, presenting just runs a clock. Add a talk to set a length and a last slide, and the remote will tell you when you fall behind.")
                         .foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
                     Button("Start Presenting") { actions?.startSession(.presenting) }.disabled(session.active)
                     Spacer()
@@ -204,7 +282,13 @@ struct TalksTab: View {
     }
 
     private func add() {
-        let t = Talk()
+        var t = Talk()
+        // A new talk made while a deck is open belongs to that deck.
+        if !figma.deckKey.isEmpty {
+            t.figmaKey = figma.deckKey
+            t.figmaName = figma.deckName
+            if !figma.deckName.isEmpty { t.name = figma.deckName }
+        }
         store.talks.append(t)
         store.settings.selectedTalk = t.id
     }
@@ -223,8 +307,13 @@ struct TalkEditor: View {
     @ObservedObject var figma: FigmaWatcher
     weak var actions: AppActions?
 
+    private var cues: Binding<String> {
+        Binding(get: { talk.cueMinutes.map { $0 == $0.rounded() ? String(Int($0)) : String($0) }.joined(separator: ", ") },
+                set: { talk.cueMinutes = $0.split(whereSeparator: { ", ".contains($0) }).compactMap { Double($0) }.sorted(by: >) })
+    }
+
     private var figmaLine: String {
-        if !figma.trusted { return "To read the slide number from Figma, switch Spot on in the settings pane this button opens." }
+        if !figma.trusted { return "Spot cannot read Figma yet: see the Setup tab." }
         if !figma.running { return "Figma is not open. Pace needs the Figma desktop app, or a rehearsal." }
         guard let s = figma.slide else { return "Figma is open, but no deck is in front." }
         return figma.total.map { "Figma is presenting slide \(s) of \($0)." } ?? "Figma is on slide \(s) (not presenting yet)."
@@ -236,52 +325,90 @@ struct TalkEditor: View {
         return "\(mmss(talk.target / Double(n))) per slide over \(n) slides." + (talk.mainSlides > 0 ? " Slides after \(n) are not paced." : "")
     }
 
-    private var cues: Binding<String> {
-        Binding(get: { talk.cueMinutes.map { $0 == $0.rounded() ? String(Int($0)) : String($0) }.joined(separator: ", ") },
-                set: { talk.cueMinutes = $0.split(whereSeparator: { ", ".contains($0) }).compactMap { Double($0) }.sorted(by: >) })
+    private var linkLine: String {
+        if talk.figmaKey.isEmpty {
+            return "Not linked, so it is used for whichever deck you present while it is selected."
+                + (figma.deckName.isEmpty ? "" : " Open in Figma: \"\(figma.deckName)\".")
+        }
+        return "Belongs to \"\(talk.figmaName.isEmpty ? talk.figmaKey : talk.figmaName)\". Presenting that deck picks this talk."
     }
 
     var body: some View {
-        Form {
-            TextField("Name", text: $talk.name)
-            HStack {
-                TextField("Length (minutes)", value: $talk.targetMinutes, format: .number).frame(width: 190)
-                Stepper("", value: $talk.targetMinutes, in: 1...240).labelsHidden()
+        VStack(alignment: .leading, spacing: 9) {
+            Row("Name") { TextField("", text: $talk.name).frame(width: 280) }
+            Row("Figma deck") {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack {
+                        if !figma.deckKey.isEmpty && figma.deckKey != talk.figmaKey {
+                            Button("Link to the Open Deck") {
+                                talk.figmaKey = figma.deckKey
+                                talk.figmaName = figma.deckName
+                            }
+                            .help(figma.deckName)
+                        }
+                        if !talk.figmaKey.isEmpty { Button("Unlink") { talk.figmaKey = ""; talk.figmaName = "" } }
+                    }
+                    Note(linkLine)
+                    Note(figmaLine, color: figma.trusted ? .secondary : .red)
+                }
             }
-            TextField("Buzz with minutes left", text: cues)
-            Text("One long buzz at each of these, three long buzzes when time is up.")
-                .font(.caption).foregroundColor(.secondary)
-            HStack {
-                TextField("Talk ends on slide", value: $talk.mainSlides, format: .number).frame(width: 190)
-                if let s = figma.slide { Button("Use \(s)") { talk.mainSlides = s }.help("Set to the slide Figma is on now") }
+            if talk.sections.isEmpty {
+                Row("Length (minutes)") {
+                    TextField("", value: $talk.targetMinutes, format: .number).frame(width: 70)
+                    Stepper("", value: $talk.targetMinutes, in: 1...240).labelsHidden()
+                }
+                Row("Ends on slide") {
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack {
+                            TextField("", value: $talk.mainSlides, format: .number).frame(width: 70)
+                            if let s = figma.slide { Button("Use \(s)") { talk.mainSlides = s }.help("Set to the slide Figma is on now") }
+                        }
+                        Note(slideLine)
+                    }
+                }
             }
-            Text(slideLine).font(.caption).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
-            HStack {
-                Text(figmaLine).font(.caption).foregroundColor(figma.trusted ? .secondary : .red)
-                    .fixedSize(horizontal: false, vertical: true)
-                if !figma.trusted { Button("Grant…") { figma.requestAccess() } }
+            Row("Sections") { SectionsEditor(talk: $talk, figma: figma) }
+            Row("Buzz, minutes left") {
+                VStack(alignment: .leading, spacing: 4) {
+                    TextField("", text: cues).frame(width: 140)
+                    Note("One long buzz at each of these, three long buzzes when time is up.")
+                }
             }
+            Row("Nudge") {
+                VStack(alignment: .leading, spacing: 4) {
+                    Stepper("when \(Int(talk.nudgeSeconds)) s behind", value: $talk.nudgeSeconds, in: 0...120, step: 5)
+                    Note(talk.nudgeSeconds > 0 ? "Two short buzzes at that point, three each time the lag doubles." : "Pace nudges are off.")
+                }
+            }
+            Divider()
+            Row("Rehearsal") { rehearsal }
+            Row("") {
+                Button(session.mode == .presenting ? "Stop Presenting" : "Start Presenting") {
+                    session.mode == .presenting ? actions?.stopSession() : actions?.startSession(.presenting)
+                }
+                .keyboardShortcut(.defaultAction)
+                .disabled(session.mode == .rehearsing)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
 
-            Divider().padding(.vertical, 4)
+    private var rehearsal: some View {
+        VStack(alignment: .leading, spacing: 4) {
             if talk.hasRehearsal {
-                Text(talk.rehearsedBySlide ? "Rehearsed: reached slide \(talk.steps.count + 1) in \(mmss(talk.rehearsedDuration))"
-                                           : "Rehearsed: \(talk.steps.count) presses of Next in \(mmss(talk.rehearsedDuration))")
-                Toggle("Scale the rehearsal to the talk length", isOn: $talk.scaleToTarget)
-                Stepper("Nudge when \(Int(talk.nudgeSeconds)) s behind", value: $talk.nudgeSeconds, in: 0...120, step: 5)
-                Text(talk.nudgeSeconds > 0 ? "Two short buzzes when you first fall that far behind, three each time it doubles."
-                                           : "Pace nudges are off.")
-                    .font(.caption).foregroundColor(.secondary)
+                Text(talk.rehearsedBySlide ? "Reached slide \(talk.steps.count + 1) in \(mmss(talk.rehearsedDuration))"
+                                           : "\(talk.steps.count) presses of Next in \(mmss(talk.rehearsedDuration))")
+                Toggle("Scale it to the talk length", isOn: $talk.scaleToTarget)
+                Note("While a rehearsal is saved, pace follows your own timing instead of the slide budget.")
             } else {
-                Stepper("Nudge when \(Int(talk.nudgeSeconds)) s behind", value: $talk.nudgeSeconds, in: 0...120, step: 5)
-                Text("Pace is even across the slides. Rehearse to pace against your own timing instead.")
-                    .font(.caption).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+                Note("Optional. Rehearse once to pace against your own timing instead of the slide budget.")
             }
             HStack {
                 Button(session.mode == .rehearsing ? "Finish Rehearsal" : "Rehearse") {
                     session.mode == .rehearsing ? actions?.stopSession() : actions?.startSession(.rehearsing)
                 }.disabled(session.mode == .presenting)
                 if talk.hasRehearsal {
-                    Button("Clear Rehearsal") { talk.steps = []; talk.rehearsedDuration = 0 }
+                    Button("Clear") { talk.steps = []; talk.rehearsedDuration = 0 }
                 }
                 if let run = store.lastRun, run.talk == talk.id, !run.steps.isEmpty, run.steps != talk.steps {
                     Button("Use Last Run (\(mmss(run.duration)))") {
@@ -291,15 +418,189 @@ struct TalkEditor: View {
                     }
                 }
             }
-            Button(session.mode == .presenting ? "Stop Presenting" : "Start Presenting") {
-                session.mode == .presenting ? actions?.stopSession() : actions?.startSession(.presenting)
+        }
+    }
+}
+
+struct SectionsEditor: View {
+    @Binding var talk: Talk
+    @ObservedObject var figma: FigmaWatcher
+
+    /// Figma's own sections, as far as the slide list has shown them: an unbroken run
+    /// from the earliest one seen.
+    private var detected: [(last: Int, count: Int)] {
+        let starts = figma.sectionStarts.keys.sorted()
+        guard var at = starts.first else { return [] }
+        var out: [(Int, Int)] = at > 1 ? [(at - 1, at - 1)] : []
+        while let n = figma.sectionStarts[at] {
+            out.append((at + n - 1, n))
+            at += n
+        }
+        return out
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            ForEach($talk.sections) { $s in
+                HStack(spacing: 6) {
+                    TextField("Name", text: $s.name).labelsHidden().frame(width: 140)
+                    Text("to slide").fixedSize()
+                    TextField("", value: $s.lastSlide, format: .number).labelsHidden().frame(width: 44)
+                    Text("in").fixedSize()
+                    TextField("", value: $s.minutes, format: .number).labelsHidden().frame(width: 44)
+                    Text("min").fixedSize()
+                    Button { talk.sections.removeAll { $0.id == s.id } } label: { Image(systemName: "minus.circle") }
+                        .buttonStyle(.borderless)
+                }
+                .fixedSize()
             }
-            .keyboardShortcut(.defaultAction)
-            .disabled(session.mode == .rehearsing)
+            HStack {
+                Button("Add Section") { add() }
+                if !detected.isEmpty {
+                    Button("Use Figma's \(detected.count) Sections") { adopt() }
+                        .help("Sections Figma has shown in its slide list so far, up to slide \(detected.last?.last ?? 0)")
+                }
+            }
+            if talk.sections.isEmpty {
+                Note("Optional. Give each part of the talk its own minutes, shared by its slides. Sections then set the length and the last slide."
+                     + (figma.running && figma.total == nil ? " Scroll Figma's slide list top to bottom and its sections appear here." : ""))
+            } else {
+                Note("\(mmss(talk.target)) in all, ending on slide \(talk.lastSlide)."
+                     + (detected.isEmpty ? "" : " Figma has shown sections up to slide \(detected.last?.last ?? 0); scroll its slide list to see more."))
+            }
+        }
+    }
+
+    private func add() {
+        let done = talk.lastSlide
+        var s = TalkSection()
+        s.name = "Section \(talk.sections.count + 1)"
+        s.lastSlide = max(done + 1, figma.slide ?? (done + 5))
+        // Carry the current pace over when turning a flat talk into sections.
+        if talk.sections.isEmpty && talk.mainSlides > 0 {
+            s.lastSlide = figma.slide.map { min($0, talk.mainSlides) } ?? talk.mainSlides
+            s.minutes = (talk.targetMinutes * Double(s.lastSlide) / Double(talk.mainSlides) * 2).rounded() / 2
+        }
+        talk.sections.append(s)
+    }
+
+    private func adopt() {
+        // Keep the pace the talk already had, one minute a slide if it had none.
+        let per = talk.lastSlide > 0 ? talk.target / 60 / Double(talk.lastSlide) : 1
+        talk.sections = detected.enumerated().map { i, d in
+            TalkSection(name: "Section \(i + 1)", lastSlide: d.last, minutes: max(0.5, (Double(d.count) * per * 2).rounded() / 2))
+        }
+    }
+}
+
+// MARK: Review
+
+struct ReviewTab: View {
+    @ObservedObject var store: Store
+    @State private var selected: UUID?
+
+    private var run: RunRecord? { store.runs.first { $0.id == selected } ?? store.runs.last }
+    private static let stamp: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "MMM d, h:mm a"
+        return f
+    }()
+
+    var body: some View {
+        if store.runs.isEmpty {
+            VStack(spacing: 8) {
+                Text("No runs yet").font(.headline)
+                Text("After you present or rehearse, this shows how long each slide took against its budget.")
+                    .foregroundColor(.secondary)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            HStack(alignment: .top, spacing: 14) {
+                List(selection: Binding(get: { run?.id }, set: { selected = $0 })) {
+                    ForEach(store.runs.reversed()) { r in
+                        VStack(alignment: .leading) {
+                            Text(Self.stamp.string(from: r.date))
+                            Text("\(r.talkName.isEmpty ? "No talk" : r.talkName), \(mmss(r.duration))" + (r.mode == "rehearsing" ? ", rehearsal" : ""))
+                                .font(.caption).foregroundColor(.secondary).lineLimit(1)
+                        }.tag(Optional(r.id))
+                    }
+                }
+                .frame(width: 190)
+                .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.secondary.opacity(0.35)))
+                if let r = run { RunDetail(run: r) { store.runs.removeAll { $0.id == r.id } } }
+            }
+        }
+    }
+}
+
+struct RunDetail: View {
+    let run: RunRecord
+    let delete: () -> Void
+
+    private var unit: String { run.positionsAreSlides ? "Slide" : "Step" }
+    private func plan(_ i: Int) -> Double? { i < run.planSeconds.count ? run.planSeconds[i] : nil }
+    private func over(_ i: Int) -> Double { plan(i).map { run.slideSeconds[i] - $0 } ?? 0 }
+    private var scale: Double { max(run.slideSeconds.max() ?? 1, run.planSeconds.max() ?? 1, 1) }
+
+    private var summary: String {
+        guard run.target > 0 else { return "\(mmss(run.duration)) on the clock." }
+        let d = run.duration - run.target
+        return "\(mmss(run.duration)) used of \(mmss(run.target)): " + (abs(d) < 5 ? "on time." : d > 0 ? "\(mmss(d)) over." : "\(mmss(d)) to spare.")
+    }
+
+    private var worst: String {
+        let ranked = run.slideSeconds.indices.filter { over($0) > 5 }.sorted { over($0) > over($1) }.prefix(3)
+        guard !ranked.isEmpty else { return run.planSeconds.isEmpty ? "No plan was in force, so there is nothing to compare against." : "No slide ran more than 5 s over its budget." }
+        return "Ran longest over budget: " + ranked.map { "\(unit.lowercased()) \($0 + 1) (+\(mmss(over($0))))" }.joined(separator: ", ") + "."
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(run.talkName.isEmpty ? "No talk" : run.talkName).font(.headline)
+            Text(summary)
+            Note(worst)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 3) {
+                    // Slides that were skipped or never reached are left out.
+                    ForEach(run.slideSeconds.indices.filter { run.slideSeconds[$0] >= 0.5 }, id: \.self) { i in row(i) }
+                }
+                .padding(.trailing, 8)
+            }
+            HStack {
+                Note("Bar: time on the slide. Line: its budget.")
+                Spacer()
+                Button("Delete Run", action: delete)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
+
+    private func row(_ i: Int) -> some View {
+        let actual = run.slideSeconds[i]
+        let budget = plan(i)
+        let late = over(i) > max(5, (budget ?? 0) * 0.1)
+        let width = 250.0
+        return HStack(spacing: 8) {
+            Text("\(unit) \(i + 1)").frame(width: 62, alignment: .trailing).foregroundColor(.secondary)
+            ZStack(alignment: .leading) {
+                Rectangle().fill(Color.secondary.opacity(0.12)).frame(width: width, height: 12)
+                Rectangle().fill(budget == nil ? Color.accentColor : late ? Color.orange : Color.green)
+                    .frame(width: max(1, width * actual / scale), height: 12)
+                if let b = budget {
+                    Rectangle().fill(Color.primary).frame(width: 2, height: 16).offset(x: width * b / scale - 1)
+                }
+            }
+            Text(mmss(actual)).monospacedDigit().frame(width: 44, alignment: .trailing)
+            if budget != nil {
+                Text(abs(over(i)) < 1 ? "" : (over(i) > 0 ? "+" : "-") + mmss(over(i)))
+                    .monospacedDigit().foregroundColor(late ? .orange : .secondary).frame(width: 52, alignment: .leading)
+            }
+        }
+        .font(.system(size: 12))
+    }
 }
+
+// MARK: Pointer
 
 struct PointerTab: View {
     @ObservedObject var store: Store
@@ -308,15 +609,6 @@ struct PointerTab: View {
     private var color: Binding<Color> {
         Binding(get: { Color(NSColor(hex: store.settings.pointerColor)) },
                 set: { store.settings.pointerColor = NSColor($0).hex })
-    }
-
-    private var screenAllowed: Bool { CGPreflightScreenCaptureAccess() }
-
-    private func requestScreen() {
-        CGRequestScreenCaptureAccess()
-        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
-            NSWorkspace.shared.open(url)
-        }
     }
 
     var body: some View {
@@ -335,8 +627,7 @@ struct PointerTab: View {
                         }))
                 }
             }
-            Text("Ticked styles are the ones \"Switch pointer style\" steps through.")
-                .font(.caption).foregroundColor(.secondary)
+            Note("Ticked styles are the ones \"Switch pointer style\" steps through.")
             ColorPicker("Colour", selection: color, supportsOpacity: false)
             Slider(value: $store.settings.pointerSize, in: 8...40) { Text("Dot size") }
             Slider(value: $store.settings.spotlightRadius, in: 60...400) { Text("Spotlight size") }
@@ -349,18 +640,11 @@ struct PointerTab: View {
                 Text(store.settings.zoomLinger < 0.25 ? "Zoom ends on release" : String(format: "Zoom stays %.1f s", store.settings.zoomLinger))
             }
             Toggle("Darken everything outside the lens", isOn: $store.settings.lensDim)
-            HStack {
-                Text(screenAllowed ? "Zoom shows live video of the screen. A button can also switch it on hands-free: see Buttons."
-                                   : "Zoom needs Screen Recording permission for Spot. Until then it falls back to the spotlight.")
-                    .font(.caption).foregroundColor(screenAllowed ? .secondary : .red)
-                    .fixedSize(horizontal: false, vertical: true)
-                if !screenAllowed { Button("Grant…") { requestScreen() } }
-            }
+            Note("Zoom shows live video of the screen. While the zoom is the top button's style, hold Next and tilt up or down to zoom in or out.")
             Divider().padding(.vertical, 4)
             Slider(value: $store.settings.pointerSpeed, in: 0.3...3) { Text("Speed") }
             Slider(value: $store.settings.steadiness, in: 0...0.95) { Text("Steadiness") }
-            Text("Steadiness filters out hand tremor. Higher is smoother but lags a little.")
-                .font(.caption).foregroundColor(.secondary)
+            Note("Steadiness filters out hand tremor. Higher is smoother but lags a little.")
             Toggle("Move the hidden cursor to where I pointed, so a click lands there", isOn: $store.settings.cursorFollows)
             Picker("Audience display", selection: $store.settings.audienceScreen) {
                 Text("Automatic (external display if there is one)").tag("auto")
@@ -371,6 +655,8 @@ struct PointerTab: View {
     }
 }
 
+// MARK: Buttons
+
 struct ButtonsTab: View {
     @ObservedObject var store: Store
 
@@ -380,14 +666,12 @@ struct ButtonsTab: View {
                 ForEach(NavKeys.allCases) { Text($0.title).tag($0) }
             }
             if store.settings.navKeys != .native {
-                Text(AXIsProcessTrusted()
+                Note(AXIsProcessTrusted()
                      ? "Spot types these keys for the remote. If Spot is not running, the buttons do nothing."
-                     : "Needs Accessibility permission for Spot (System Settings, Privacy & Security). Until then the buttons do nothing.")
-                    .font(.caption).foregroundColor(AXIsProcessTrusted() ? .secondary : .red)
-                    .fixedSize(horizontal: false, vertical: true)
+                     : "Needs the Accessibility permission (see Setup). Until then the buttons do nothing.",
+                     color: AXIsProcessTrusted() ? .secondary : .red)
             } else {
-                Text("The remote types the arrows itself, so slides advance even if Spot is not running.")
-                    .font(.caption).foregroundColor(.secondary)
+                Note("The remote types the arrows itself, so slides advance even if Spot is not running.")
             }
             Divider().padding(.vertical, 4)
             Picker("Hold Next", selection: $store.settings.holdNext) {
@@ -399,8 +683,7 @@ struct ButtonsTab: View {
             Picker("Double-click the top button", selection: $store.settings.doubleClick) {
                 ForEach(DoubleAction.allCases) { Text($0.title).tag($0) }
             }
-            Text("Holding the top button always shows the pointer. A single click of it is a normal mouse click. With a zoom switched on, holding the top button moves the zoom, and the next slide change switches it off.")
-                .font(.caption).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+            Note("Holding the top button shows the pointer, and a single click of it is a normal mouse click. A double-click swaps that pointer for the zoom lens and back; the zoom shows only while the button is held. While the zoom is selected, holding Next shows it too, and tilting changes its strength.")
             Divider().padding(.vertical, 4)
             Slider(value: $store.settings.inkFade, in: 1...15) { Text("Ink fades after \(Int(store.settings.inkFade)) s") }
             Slider(value: $store.settings.inkWidth, in: 2...14) { Text("Ink width") }
@@ -408,11 +691,16 @@ struct ButtonsTab: View {
     }
 }
 
+// MARK: Presenting
+
 struct SessionTab: View {
     @ObservedObject var store: Store
 
     var body: some View {
         Form {
+            Toggle("Start and stop with Figma's present mode", isOn: $store.settings.autoSession)
+            Note("Presenting a deck in the Figma desktop app starts a session, and leaving present mode ends it. Ctrl+Option+P does the same by hand.")
+            Divider().padding(.vertical, 4)
             Section {
                 Toggle("Hide the cursor", isOn: $store.settings.hideCursor)
                 Toggle("Show it while I use the mouse or trackpad", isOn: $store.settings.revealOnMouse)
@@ -423,54 +711,95 @@ struct SessionTab: View {
                 Toggle("Show it with a single display too (the audience sees it)", isOn: $store.settings.hudOnSingleScreen)
                     .disabled(!store.settings.showHUD)
                 Toggle("Show the clock in the menu bar", isOn: $store.settings.menuBarTimer)
-            } header: { Text("When I start presenting").font(.headline) }
+            } header: { Text("During a session").font(.headline) }
             Divider().padding(.vertical, 4)
             Picker("Control the remote", selection: $store.settings.ownership) {
                 ForEach(Ownership.allCases) { Text($0.title).tag($0) }
             }
-            Text("Logi Options+ cannot share the remote, so Spot stops it while in control and starts it again afterwards. Its mouse and keyboard features pause meanwhile.")
-                .font(.caption).foregroundColor(.secondary).lineLimit(3).frame(maxWidth: 400, alignment: .leading)
+            Note("Logi Options+ cannot share the remote, so Spot stops it while in control and starts it again afterwards. Its mouse and keyboard features pause meanwhile.")
             Divider().padding(.vertical, 4)
             TextField("Shortcut at start", text: $store.settings.startShortcut).frame(maxWidth: 400)
             TextField("Shortcut at end", text: $store.settings.stopShortcut).frame(maxWidth: 400)
-            Text("Optional. Names of Shortcuts to run, for example one that turns a Focus on.")
-                .font(.caption).foregroundColor(.secondary)
+            Note("Optional. Names of Shortcuts to run, for example one that turns a Focus on.")
         }
     }
 }
 
-struct DeviceTab: View {
+// MARK: Setup
+
+struct PermissionRow: View {
+    let title: String
+    let granted: Bool
+    let why: String
+    let pane: String
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: granted ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
+                .foregroundColor(granted ? .green : .orange).font(.system(size: 18))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).fontWeight(.medium)
+                Note(why)
+            }
+            Spacer()
+            if !granted {
+                Button("Open Settings…") {
+                    if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?\(pane)") { NSWorkspace.shared.open(url) }
+                }
+            }
+        }
+    }
+}
+
+struct SetupTab: View {
     @ObservedObject var store: Store
     @ObservedObject var remote: Remote
+    @ObservedObject var figma: FigmaWatcher
     weak var actions: AppActions?
 
     var body: some View {
-        Form {
-            if remote.connected {
-                LabeledRow("Status", "Connected over Bluetooth")
+        // The grants change outside the app, so look again every couple of seconds.
+        TimelineView(.periodic(from: .now, by: 2)) { _ in
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Permissions").font(.headline)
+                PermissionRow(title: "Input Monitoring",
+                              granted: remote.connected || IOHIDCheckAccess(kIOHIDRequestTypeListenEvent) == kIOHIDAccessTypeGranted,
+                              why: "Lets Spot talk to the remote. Without it nothing works.", pane: "Privacy_ListenEvent")
+                PermissionRow(title: "Accessibility",
+                              granted: AXIsProcessTrusted(),
+                              why: "Lets Spot read the slide number from Figma. Recent macOS lists it under \"Device Control and Data Access\".",
+                              pane: "Privacy_Accessibility")
+                PermissionRow(title: "Screen Recording",
+                              granted: ScreenFeed.allowed,
+                              why: "Lets the zoom show a live, magnified copy of the screen. Nothing is recorded or saved. macOS asks once more the first time a zoom opens.",
+                              pane: "Privacy_ScreenCapture")
+                Note("In each pane, switch Spot on. If macOS offers to quit and reopen Spot, accept: it restarts itself.")
+                Divider()
+                Text("Remote").font(.headline)
+                LabeledRow("Status", remote.connected ? "Connected over Bluetooth" : "Asleep or not connected: press a button to wake it")
                 LabeledRow("Battery", remote.battery.map { "\($0)%" + (remote.charging ? ", charging" : "") } ?? "Unknown")
                 LabeledRow("Firmware", remote.firmware.isEmpty ? "Unknown" : remote.firmware)
-            } else if remote.needsPermission {
-                Text("Spot needs Input Monitoring permission to talk to the remote.").foregroundColor(.red)
-                Text("System Settings, Privacy & Security, Input Monitoring, turn on Spot.").foregroundColor(.secondary)
-            } else {
-                Text("Remote not connected. Press a button to wake it.").foregroundColor(.secondary)
+                LabeledRow("Logi Options+", !OptionsPlus.installed ? "Not installed"
+                           : OptionsPlus.running ? "Running" : OptionsPlus.stoppedByUs ? "Stopped by Spot" : "Not running")
+                LabeledRow("Figma", !figma.trusted ? "Cannot be read yet" : !figma.running ? "Not open"
+                           : figma.slide.map { "Slide \($0)" + (figma.total.map { " of \($0), presenting" } ?? "") } ?? "Open, no deck in front")
+                HStack {
+                    Text("Buzz strength")
+                    Slider(value: $store.settings.buzzStrength, in: 40...255).frame(width: 260)
+                    Button("Test Buzz") { actions?.testBuzz() }.disabled(!remote.connected)
+                }
+                Divider()
+                Text("Buzz guide").font(.headline)
+                Text("""
+                     1 short: clock started, cursor hidden
+                     2 short: behind pace, clock paused, cursor shown
+                     3 short: well behind pace
+                     1 long: a time cue (minutes left)
+                     3 long: time is up
+                     """)
+                    .font(.system(size: 12)).foregroundColor(.secondary)
+                Spacer()
             }
-            LabeledRow("Logi Options+", !OptionsPlus.installed ? "Not installed"
-                       : OptionsPlus.running ? "Running" : OptionsPlus.stoppedByUs ? "Stopped by Spot" : "Not running")
-            Divider().padding(.vertical, 4)
-            Slider(value: $store.settings.buzzStrength, in: 40...255) { Text("Buzz strength") }
-            Button("Test Buzz") { actions?.testBuzz() }.disabled(!remote.connected)
-            Divider().padding(.vertical, 4)
-            Text("Buzz guide").font(.headline)
-            Text("""
-                 1 short: clock started, cursor hidden
-                 2 short: behind pace, clock paused, cursor shown
-                 3 short: well behind pace
-                 1 long: a time cue (minutes left)
-                 3 long: time is up
-                 """)
-                .font(.system(size: 12)).foregroundColor(.secondary)
         }
     }
 }
@@ -480,9 +809,9 @@ struct LabeledRow: View {
     init(_ label: String, _ value: String) { self.label = label; self.value = value }
     var body: some View {
         HStack {
-            Text(label)
-            Spacer()
+            Text(label).frame(width: 110, alignment: .leading)
             Text(value).foregroundColor(.secondary)
+            Spacer()
         }
     }
 }

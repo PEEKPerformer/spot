@@ -2,9 +2,11 @@
 //
 // Figma is an Electron app, and once its web accessibility is switched on it exposes:
 //   presenting   a text element "36 / 110" (current slide / deck size), in the audience
-//                window and the presenter view alike
-//   editing      a heading "Slide 36" for the selected slide (no deck size)
-// Spot needs the Accessibility permission to read either. Nothing is sent to Figma and
+//                window and the presenter view alike, and a page URL under /deck/<key>
+//   editing      a heading "Slide 36" for the selected slide, a page URL under
+//                /slides/<key>, and slide-list rows such as "Slide 35, beginning of
+//                section containing 7 slides" for the rows currently scrolled into view
+// Spot needs the Accessibility permission to read any of it. Nothing is sent to Figma and
 // nothing in the deck is touched.
 
 import AppKit
@@ -17,17 +19,35 @@ final class FigmaWatcher: ObservableObject {
     @Published private(set) var presenting = false
     @Published private(set) var running = false
     @Published private(set) var trusted = AXIsProcessTrusted()
+    /// The deck in front: the key from its URL, and its title.
+    @Published private(set) var deckKey = ""
+    @Published private(set) var deckName = ""
+    /// Sections seen in the slide list so far: first slide -> number of slides. The list
+    /// only reports rows that are scrolled into view, so this fills in as you scroll.
+    @Published private(set) var sectionStarts: [Int: Int] = [:]
 
     /// Seconds between looks. Short during a session, lazy otherwise.
     var interval: TimeInterval = 2 { didSet { if interval != oldValue { schedule() } } }
 
+    private struct Reading {
+        var slide: Int?
+        var total: Int?
+        var presenting = false
+        var key = ""
+        var name = ""
+        var sections: [Int: Int] = [:]
+    }
+
     private let queue = DispatchQueue(label: "land.bfer.spot.figma", qos: .userInitiated)
     private var timer: DispatchSourceTimer?
     private var pid: pid_t = 0
-    private var cached: AXUIElement?
-    private var cachedIsCounter = false
+    private var counterElement: AXUIElement?
+    private var last = Reading()
+    private var looks = 0
+    private var misses = 0
     private static let counter = try! NSRegularExpression(pattern: #"^\s*(\d+)\s*/\s*(\d+)\s*$"#)
     private static let heading = try! NSRegularExpression(pattern: #"^Slide (\d+)$"#)
+    private static let sectionRow = try! NSRegularExpression(pattern: #"^Slide (\d+), beginning of section containing (\d+) slide"#)
 
     func start() { schedule() }
 
@@ -59,44 +79,67 @@ final class FigmaWatcher: ObservableObject {
         timer = t
     }
 
-    private func publish(_ slide: Int?, _ total: Int?, presenting: Bool, running: Bool, trusted: Bool) {
+    private func publish(_ r: Reading, running: Bool, trusted: Bool) {
         DispatchQueue.main.async {
-            if self.slide != slide { self.slide = slide }
-            if self.total != total { self.total = total }
-            if self.presenting != presenting { self.presenting = presenting }
+            if self.slide != r.slide { self.slide = r.slide }
+            if self.total != r.total { self.total = r.total }
+            if self.presenting != r.presenting { self.presenting = r.presenting }
             if self.running != running { self.running = running }
             if self.trusted != trusted { self.trusted = trusted }
+            if self.deckName != r.name { self.deckName = r.name }
+            if self.deckKey != r.key {
+                self.deckKey = r.key
+                self.sectionStarts = r.sections
+            } else if !r.sections.isEmpty {
+                let merged = self.sectionStarts.merging(r.sections) { _, new in new }
+                if merged != self.sectionStarts { self.sectionStarts = merged }
+            }
         }
     }
 
     private func look() {
         guard AXIsProcessTrusted() else {
-            publish(nil, nil, presenting: false, running: false, trusted: false)
+            publish(Reading(), running: false, trusted: false)
             return
         }
         guard let app = NSWorkspace.shared.runningApplications.first(where: { $0.bundleIdentifier == "com.figma.Desktop" }) else {
             pid = 0
-            cached = nil
-            publish(nil, nil, presenting: false, running: false, trusted: true)
+            counterElement = nil
+            last = Reading()
+            publish(last, running: false, trusted: true)
             return
         }
         let root = AXUIElementCreateApplication(app.processIdentifier)
         if app.processIdentifier != pid {
             pid = app.processIdentifier
-            cached = nil
+            counterElement = nil
             AXUIElementSetMessagingTimeout(root, 0.6)
             // Chromium keeps its accessibility tree off until something asks for it.
             AXUIElementSetAttributeValue(root, "AXManualAccessibility" as CFString, kCFBooleanTrue)
         }
-        // Fast path: the element found last time usually still holds the answer. A heading
-        // from the editor is not trusted this way, because presenting adds a counter elsewhere.
-        if cachedIsCounter, let e = cached, let hit = parse(e), hit.total != nil {
-            publish(hit.slide, hit.total, presenting: true, running: true, trusted: true)
+        // Fast path: while presenting, the counter element found last time usually still
+        // holds the answer. Every tenth look walks the whole tree again anyway, to notice
+        // a change of deck.
+        looks += 1
+        if looks % 10 != 0, let e = counterElement, let hit = parse(e), let total = hit.total {
+            last.slide = hit.slide
+            last.total = total
+            last.presenting = true
+            last.sections = [:]
+            publish(last, running: true, trusted: true)
             return
         }
-        cached = nil
+        counterElement = nil
         let found = scan(root)
-        publish(found?.slide, found?.total, presenting: found?.total != nil, running: true, trusted: true)
+        // Figma's tree is briefly empty while a page loads. Do not let one bad look
+        // wipe out a slide number that was good a moment ago.
+        if found.slide == nil && last.slide != nil && misses < 3 {
+            misses += 1
+            return
+        }
+        misses = 0
+        last = found
+        publish(last, running: true, trusted: true)
     }
 
     private func text(_ e: AXUIElement, _ name: String) -> String? {
@@ -105,47 +148,75 @@ final class FigmaWatcher: ObservableObject {
         return v as? String
     }
 
+    private func strings(_ e: AXUIElement) -> [String] {
+        [kAXValueAttribute, kAXTitleAttribute, kAXDescriptionAttribute].compactMap { text(e, $0) }.filter { !$0.isEmpty }
+    }
+
+    private func ints(_ regex: NSRegularExpression, _ s: String) -> [Int]? {
+        guard let m = regex.firstMatch(in: s, range: NSRange(s.startIndex..., in: s)) else { return nil }
+        let found = (1..<m.numberOfRanges).compactMap { Int((s as NSString).substring(with: m.range(at: $0))) }
+        return found.count == m.numberOfRanges - 1 ? found : nil
+    }
+
     private func parse(_ e: AXUIElement) -> (slide: Int, total: Int?)? {
-        for name in [kAXValueAttribute, kAXTitleAttribute, kAXDescriptionAttribute] {
-            guard let s = text(e, name), !s.isEmpty else { continue }
-            let range = NSRange(s.startIndex..., in: s)
-            if let m = Self.counter.firstMatch(in: s, range: range),
-               let a = Int((s as NSString).substring(with: m.range(at: 1))),
-               let b = Int((s as NSString).substring(with: m.range(at: 2))), a >= 1, a <= b {
-                return (a, b)
-            }
-            if let m = Self.heading.firstMatch(in: s, range: range), let a = Int((s as NSString).substring(with: m.range(at: 1))) {
-                return (a, nil)
-            }
+        for s in strings(e) {
+            if let n = ints(Self.counter, s), n[0] >= 1, n[0] <= n[1] { return (n[0], n[1]) }
+            if let n = ints(Self.heading, s) { return (n[0], nil) }
         }
         return nil
     }
 
-    /// Walk Figma's windows for the slide counter, or failing that the editor's heading.
-    private func scan(_ root: AXUIElement) -> (slide: Int, total: Int?)? {
+    /// Walk Figma's windows once and collect everything of interest.
+    private func scan(_ root: AXUIElement) -> Reading {
+        var out = Reading()
         var windows: AnyObject?
         guard AXUIElementCopyAttributeValue(root, kAXWindowsAttribute as CFString, &windows) == .success,
-              var pending = windows as? [AXUIElement] else { return nil }
+              var pending = windows as? [AXUIElement] else { return out }
         var visited = 0
-        var editor: (Int, AXUIElement)?
+        var editorSlide: Int?
         while !pending.isEmpty && visited < 4000 {
             let e = pending.removeFirst()
             visited += 1
-            let role = text(e, kAXRoleAttribute) ?? ""
-            if role == "AXStaticText", let hit = parse(e), hit.total != nil {
-                cached = e
-                cachedIsCounter = true
-                return hit
-            }
-            if role == "AXHeading", editor == nil, let hit = parse(e), hit.total == nil {
-                editor = (hit.slide, e)
+            switch text(e, kAXRoleAttribute) ?? "" {
+            case "AXWindow":
+                if out.name.isEmpty, let t = text(e, kAXTitleAttribute), !t.isEmpty {
+                    var name = t
+                    if name.hasPrefix("Audience · ") { name.removeFirst("Audience · ".count) }
+                    for tail in [" - Figma Slides", " – Figma Slides"] where name.hasSuffix(tail) { name.removeLast(tail.count) }
+                    out.name = name
+                }
+            case "AXWebArea":
+                var v: AnyObject?
+                if AXUIElementCopyAttributeValue(e, "AXURL" as CFString, &v) == .success, let url = v as? URL,
+                   url.host?.hasSuffix("figma.com") == true {
+                    let parts = url.pathComponents
+                    if parts.count >= 3, parts[1] == "deck" || parts[1] == "slides" {
+                        out.key = parts[2]
+                        if parts[1] == "deck" { out.presenting = true }
+                    }
+                }
+            case "AXStaticText":
+                if out.total == nil, let hit = parse(e), let total = hit.total {
+                    out.slide = hit.slide
+                    out.total = total
+                    out.presenting = true
+                    counterElement = e
+                }
+            case "AXHeading":
+                if editorSlide == nil, let hit = parse(e), hit.total == nil { editorSlide = hit.slide }
+            case "AXCheckBox":
+                for s in strings(e) {
+                    if let n = ints(Self.sectionRow, s) { out.sections[n[0]] = n[1] }
+                }
+            default:
+                break
             }
             var kids: AnyObject?
             if AXUIElementCopyAttributeValue(e, kAXChildrenAttribute as CFString, &kids) == .success, let k = kids as? [AXUIElement] {
                 pending.append(contentsOf: k)
             }
         }
-        cachedIsCounter = false
-        return editor.map { ($0.0, nil) }
+        if out.slide == nil { out.slide = editorSlide }
+        return out
     }
 }
