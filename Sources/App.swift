@@ -95,12 +95,12 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
             if self.session.active { self.session.notice = "Zoom needs Screen Recording: see Settings, Pointer" }
         }
 
-        figma.$slide.combineLatest(figma.$total).receive(on: DispatchQueue.main)
-            .sink { [unowned self] slide, total in
+        figma.$slide.combineLatest(figma.$total, figma.$presenting).receive(on: DispatchQueue.main)
+            .sink { [unowned self] slide, total, presenting in
                 if self.verbose, self.session.active, slide != self.session.slide {
                     log("figma: " + (slide.map { "slide \($0)" + (total.map { " of \($0)" } ?? "") } ?? "no slide"))
                 }
-                self.session.setSlide(slide, total: total)
+                self.session.setSlide(slide, total: total, presenting: presenting)
             }.store(in: &bag)
         figma.$presenting.removeDuplicates().receive(on: DispatchQueue.main)
             .sink { [unowned self] on in self.figmaPresenting(on) }.store(in: &bag)
@@ -448,7 +448,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
         if let folder = runFolder {
             runFolder = nil
             record.practice = true
-            if record.duration >= 5 {
+            if record.duration >= 5 || record.wallDuration >= 30 {
                 record.folder = folder.path
                 record.audioOffset = audioOffset
                 RunFolder.save(record)
@@ -480,7 +480,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
         if mode == .rehearsing && !record.steps.isEmpty { saveRehearsal(record) }
         // After a rehearsal, go straight to how the time was spent. Never after a real talk:
         // a window must not pop up in front of an audience.
-        if (mode == .rehearsing || record.practice) && record.duration >= 5 { openSettings(tab: SettingsTab.review.rawValue) }
+        if (mode == .rehearsing || record.practice) && (record.duration >= 5 || !record.folder.isEmpty) { openSettings(tab: SettingsTab.review.rawValue) }
         updateOwnership()
         refresh()
     }

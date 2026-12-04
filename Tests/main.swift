@@ -199,6 +199,18 @@ do {
     check(near(r.session.elapsed, 15), "and resumes from where it stopped")
 }
 
+do {
+    let r = Rig(nil, armed: true)
+    r.session.setSlide(7, total: nil)             // the editor's selection, before presenting
+    r.session.setSlide(1, total: 30, presenting: true)     // present mode opens on slide 1
+    r.at(20)
+    check(r.session.armed, "opening present mode does not start the clock")
+    r.session.setSlide(2, total: 30, presenting: true)     // moved on with the keyboard, not the remote
+    check(r.session.running, "the first change of slide while presenting starts the clock")
+    r.at(50)
+    check(near(r.session.elapsed, 30), "and the clock counts from that change")
+}
+
 // MARK: run records
 
 do {

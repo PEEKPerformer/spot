@@ -34,13 +34,14 @@ final class Session: ObservableObject {
     @Published var warnings: [String] = []
 
     var onBuzz: ((Buzz) -> Void)?
-    static let armedNotice = "Hold Next, or press it, to start the clock"
+    static let armedNotice = "The clock starts at the first slide change, or hold Next"
 
     private let now: () -> Date
     /// When the session started, by the wall clock.
     private(set) var began: Date?
     private var events: [RunEvent] = []
     private var clockStart = -1.0
+    private var inPresentMode = false
     /// Set by the app while the microphone is recording this session.
     @Published var recording = false
     private var banked = 0.0            // time accumulated before the last pause
@@ -221,12 +222,18 @@ final class Session: ObservableObject {
     }
 
     /// The slide number as Figma reports it. Nil when Figma cannot be read.
-    func setSlide(_ n: Int?, total: Int?) {
+    func setSlide(_ n: Int?, total: Int?, presenting: Bool = false) {
+        let before = inPresentMode
+        inPresentMode = presenting
         guard n != slide || total != slideTotal else { return }
         if active { sync() }            // credit the time so far to the slide being left
+        // Moving to another slide in present mode means the talk has begun, however the
+        // slide was changed. Without this a talk driven from the keyboard never starts the clock.
+        let begins = armed && before && presenting && slide != nil && n != nil && n != slide
         slide = n
         slideTotal = total
         guard active else { return }
+        if begins { startClock() }
         if let n = n, running, arrivals[n] == nil { arrivals[n] = elapsed }
         mark()
         settle()

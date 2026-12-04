@@ -329,7 +329,8 @@ final class Store: ObservableObject {
     var lastRun: RunRecord? { runs.last }
 
     func add(_ run: RunRecord) {
-        guard run.duration >= 5 else { return }       // ignore accidental starts
+        // Ignore accidental starts, but never drop a run that has a real recording.
+        guard run.duration >= 5 || (!run.folder.isEmpty && run.wallDuration >= 30) else { return }
         runs = Array((runs + [run]).suffix(40))
     }
 
