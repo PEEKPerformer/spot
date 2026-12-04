@@ -99,8 +99,8 @@ case "present", "rehearse":
 case "settings":
     tell(args.count > 1 ? (args[1] == "close" ? "settings.close" : "settings \(args[1])") : "settings")
 
-case "practice":
-    guard args.count == 2, ["on", "off"].contains(args[1]) else { fail("usage: spot practice on|off") }
+case "practice", "record":
+    guard args.count == 2, ["on", "off", "always"].contains(args[1]) else { fail("usage: spot record on|off|always") }
     tell("practice.\(args[1])")
 
 case "runs":
@@ -220,7 +220,7 @@ default:
       (no command)                 run the menu-bar app
       present start|stop           rehearse start|stop
       cursor hide|show|toggle      settings [tab]      demo
-      practice on|off              record sessions for review
+      record on|off|always         record sessions (on: for today only)
       runs                         list recorded practice runs
       transcribe [folder]          transcribe a run (the latest by default)
       buzz [length 0-10] [intensity 0-255]

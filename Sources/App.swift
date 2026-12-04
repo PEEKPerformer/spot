@@ -480,7 +480,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
         if mode == .rehearsing && !record.steps.isEmpty { saveRehearsal(record) }
         // After a rehearsal, go straight to how the time was spent. Never after a real talk:
         // a window must not pop up in front of an audience.
-        if (mode == .rehearsing || record.practice) && (record.duration >= 5 || !record.folder.isEmpty) { openSettings(tab: SettingsTab.review.rawValue) }
+        // With recording always on there is no telling practice from the real thing, so then
+        // the review waits to be opened.
+        let practising = mode == .rehearsing || (record.practice && !store.settings.recordAlways)
+        if practising && (record.duration >= 5 || !record.folder.isEmpty) { openSettings(tab: SettingsTab.review.rawValue) }
         updateOwnership()
         refresh()
     }
@@ -538,8 +541,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
     /// Practice mode lasts for the day it was switched on.
     private func expirePractice() {
         let s = store.settings
-        guard s.practice, s.practiceDay != Self.today else { return }
-        log("practice mode was switched on \(s.practiceDay.isEmpty ? "earlier" : s.practiceDay): switching it off")
+        guard s.practice, !s.recordAlways, s.practiceDay != Self.today else { return }
+        log("recording was switched on \(s.practiceDay.isEmpty ? "earlier" : s.practiceDay): switching it off")
         practiceWas = false
         store.settings.practice = false
     }
@@ -556,8 +559,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
         let s = store.settings
         if s.practice {
             out.append(Recorder.permission == .denied || Recorder.permission == .restricted
-                       ? "Practice mode, but no microphone access: see Settings, Setup"
-                       : "Practice mode: this session is recorded")
+                       ? "Recording is on, but there is no microphone access: see Settings, Setup"
+                       : "This session is being recorded")
         }
         if !remote.connected {
             out.append("Remote asleep: press a button to wake it")
@@ -574,13 +577,20 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
         } else if session.plan == nil, figma.slide != nil, session.talk?.lastSlide == 0, figma.total == nil {
             out.append("No last slide set: pace starts at the first slide change")
         }
-        if Screens.presenter(s.audienceScreen) == nil && !s.hudOnSingleScreen && !s.practice {
-            out.append("One display: this panel is hidden")
-        }
         if s.doNotDisturb && !focus.installed { out.append("Do Not Disturb is not set up: see Settings, Setup") }
         let wantsZoom = [.zoomSwap, .pinZoom, .pinFull].contains(s.doubleClick) || s.pointerMode.magnifies
         if wantsZoom && !ScreenFeed.allowed { out.append("Zoom needs Screen Recording: see Settings, Setup") }
         return out
+    }
+
+    /// With one display the clock panel shares the screen with the slides. That is fine on
+    /// a laptop by itself, where the panel is left out of anything shared to a call, and
+    /// not fine when the display is mirrored to a projector.
+    private var hudFitsSingleScreen: Bool {
+        let s = store.settings
+        if s.hudOnSingleScreen { return true }
+        guard let screen = Screens.audience(s.audienceScreen) else { return false }
+        return !Screens.mirrored(screen)
     }
 
     private func showHUD() {
@@ -588,8 +598,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
         guard s.showHUD else { hud.hide(); return }
         if let screen = Screens.presenter(s.audienceScreen) {
             hud.show(on: screen, session: session, remote: remote)
-        } else if s.hudOnSingleScreen || s.practice, let screen = Screens.audience(s.audienceScreen) {
-            // Practising alone on one display, there is no audience to keep the panel from.
+        } else if hudFitsSingleScreen, let screen = Screens.audience(s.audienceScreen) {
             hud.show(on: screen, session: session, remote: remote)
         } else {
             hud.hide()
@@ -736,7 +745,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
             i.representedObject = t.id
             i.state = t.id == store.settings.selectedTalk ? .on : .off
         }
-        let practice = add("Practice Mode (records audio)", #selector(menuPractice))
+        let practice = add("Record Sessions", #selector(menuPractice))
         practice.state = store.settings.practice ? .on : .off
         practice.isEnabled = !session.active
         let talkItem = menu.addItem(withTitle: "Talk: \(store.selectedTalk?.name ?? "none")", action: nil, keyEquivalent: "")
@@ -832,6 +841,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
         case "demo": demoPointer()
         case "practice.on": store.settings.practice = true
         case "practice.off": store.settings.practice = false
+        case "practice.always":
+            store.settings.recordAlways = true
+            store.settings.practice = true
         case "where":
             let w = item.button?.window
             log("overlay: \(overlay.debugState)")

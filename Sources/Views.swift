@@ -863,10 +863,12 @@ struct SessionTab: View {
 
     var body: some View {
         Form {
-            Toggle("Practice mode: record what I say", isOn: $store.settings.practice)
-            Toggle("Transcribe each practice run when it ends", isOn: $store.settings.autoTranscribe)
+            Toggle("Record what I say during sessions", isOn: $store.settings.practice)
+            Toggle("Keep recording on after today", isOn: $store.settings.recordAlways)
                 .disabled(!store.settings.practice)
-            Note("For rehearsing. Each session is recorded from the microphone and saved with its slide timings, and the Review tab can turn it into what you said on each slide. Practice mode switches itself off the next day, so a real talk is not recorded by accident.")
+            Toggle("Transcribe each recording when the session ends", isOn: $store.settings.autoTranscribe)
+                .disabled(!store.settings.practice)
+            Note("Each session is recorded from the microphone and saved with its slide timings, and the Review tab can turn it into what was said on each slide. Unless it is kept on, recording switches itself off the next day. The microphone hears everyone in the room and anyone on a call's speakers.")
             Divider().padding(.vertical, 4)
             Toggle("Start and stop with Figma's present mode", isOn: $store.settings.autoSession)
             Note("Presenting a deck in the Figma desktop app starts a session, and leaving present mode ends it. Ctrl+Option+P does the same by hand.")
@@ -879,7 +881,7 @@ struct SessionTab: View {
                 Toggle("Turn on Do Not Disturb", isOn: $store.settings.doNotDisturb)
                 Toggle("Start the clock on the first press of Next", isOn: $store.settings.armedStart)
                 Toggle("Show the head-up display on my screen", isOn: $store.settings.showHUD)
-                Toggle("Show it with a single display too (the audience sees it)", isOn: $store.settings.hudOnSingleScreen)
+                Toggle("Show it even when the display is mirrored (the audience sees it)", isOn: $store.settings.hudOnSingleScreen)
                     .disabled(!store.settings.showHUD)
                 Toggle("Show the clock in the menu bar", isOn: $store.settings.menuBarTimer)
             } header: { Text("During a session").font(.headline) }
@@ -948,7 +950,7 @@ struct SetupTab: View {
                               pane: "Privacy_ScreenCapture")
                 PermissionRow(title: "Microphone",
                               granted: Recorder.permission == .authorized,
-                              why: "Lets practice mode record what you say. Not used outside practice mode.",
+                              why: "Lets Spot record what is said during a session. Only used when recording is switched on.",
                               pane: "Privacy_Microphone")
                 Note("In each pane, switch Spot on. If macOS offers to quit and reopen Spot, accept: it restarts itself.")
                 HStack(alignment: .top, spacing: 10) {

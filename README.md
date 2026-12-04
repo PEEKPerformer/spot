@@ -15,8 +15,8 @@ and draws its own pointer, zoom and ink over the slides.
 - **Review.** After a run, the Review tab shows the time spent on each slide against its
   budget. Across runs of the same talk it shows which slides are long every time and which
   vary most.
-- **Practice mode.** Records what you say during a session. Whisper, running on the Mac,
-  turns the recording into a file that gives what was said on each slide.
+- **Recording.** Records what is said during a session. Whisper, running on the Mac, turns
+  the recording into a file that gives what was said on each slide.
 - **Pointer.** Hold the top button for a laser dot, spotlight, ring, zoom lens or full-screen
   zoom. The pointer is drawn in an overlay, so the system cursor never moves.
 - **Zoom.** Double-click the top button to swap the pointer for the zoom lens, then hold the
@@ -58,7 +58,7 @@ Spot asks for three permissions as it needs them:
 | Input Monitoring | Talking to the remote |
 | Accessibility | Reading the slide number from Figma |
 | Screen Recording | The two zoom styles |
-| Microphone | Recording in practice mode |
+| Microphone | Recording sessions |
 
 Recent macOS versions list Accessibility under a pane titled "Device Control and Data Access".
 
@@ -92,8 +92,8 @@ The same binary is a command line for the running app:
 ./spot status                 # app, Options+ and remote state
 ./spot present start          # or: stop
 ./spot rehearse start         # record a rehearsal; stop saves it
-./spot practice on            # record sessions for review
-./spot runs                   # list recorded practice runs
+./spot record always          # record every session (on: today only, off)
+./spot runs                   # list recorded runs
 ./spot transcribe             # transcribe the latest one
 ./spot settings               # open the Settings window
 ./spot buzz 3                 # vibrate the remote
@@ -104,11 +104,12 @@ The same binary is a command line for the running app:
 The log is `~/Library/Logs/spot.log`. Settings and talks are in
 `~/Library/Application Support/Spot/`.
 
-## Practice runs
+## Recorded runs
 
-Switch on practice mode in Settings, Presenting, in the menu, or with `spot practice on`.
-While it is on, every session is recorded from the default microphone. Practice mode switches
-itself off the next day, so a real talk is not recorded by accident.
+Switch recording on in Settings, Presenting, in the menu, or with `spot record on`. While it
+is on, every session is recorded from the default microphone. It switches itself off the next
+day, unless you keep it on (`spot record always`). The microphone hears everyone in the room
+and anyone on a call's speakers; whether to record them is yours to decide.
 
 Each run gets a folder in `~/Library/Application Support/Spot/Runs`:
 

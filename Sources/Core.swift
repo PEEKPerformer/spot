@@ -151,9 +151,11 @@ struct Settings: Codable, Equatable {
     var ownership = Ownership.presenting
     /// Practice mode: sessions are recorded (audio and timings) for review afterwards.
     var practice = false
-    /// The day practice mode was switched on. It switches itself off the next day, so a
-    /// real talk is never recorded because of last night's rehearsal.
+    /// The day recording was switched on. Unless `recordAlways` is set it switches itself
+    /// off the next day, so a real talk is not recorded because of last night's rehearsal.
     var practiceDay = ""
+    /// Keep recording every session until it is switched off by hand.
+    var recordAlways = false
     /// Transcribe a practice run as soon as it ends, instead of on request.
     var autoTranscribe = false
     /// Path of the Whisper model file. Empty means the largest one found.
@@ -376,6 +378,13 @@ extension NSColor {
 // MARK: - Screens
 
 enum Screens {
+    /// The display is being mirrored, to a projector for instance, so whatever is on it is
+    /// in front of an audience.
+    static func mirrored(_ s: NSScreen) -> Bool {
+        guard let n = s.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber else { return false }
+        return CGDisplayIsInMirrorSet(n.uint32Value) != 0
+    }
+
     static func isBuiltIn(_ s: NSScreen) -> Bool {
         guard let n = s.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber else { return false }
         return CGDisplayIsBuiltin(n.uint32Value) != 0
