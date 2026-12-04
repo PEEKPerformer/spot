@@ -40,6 +40,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
     private var runFolder: URL?
     private var audioOffset = 0.0
     private var practiceWas = false
+    private static let itemName = "SpotClock"
+    private var shownFace = ""
+    private var writtenState = ""
     private static let micNotice = "The microphone hears nothing"
     private var mouseMonitor: Any?
     private var lastMouse = Date.distantPast
@@ -56,9 +59,13 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
     // MARK: launch
 
     func applicationDidFinishLaunching(_ note: Notification) {
+        // A new menu-bar item is put at the far left, which is the first place to be cut off
+        // by a notch or swept into a menu-bar manager's hidden section. Ask for a place near
+        // the right instead, the first time. After that macOS remembers where it is dragged.
+        let place = "NSStatusItem Preferred Position \(Self.itemName)"
+        if UserDefaults.standard.object(forKey: place) == nil { UserDefaults.standard.set(170, forKey: place) }
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        item.button?.font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
-        item.button?.imagePosition = .imageLeading
+        item.autosaveName = Self.itemName
         let menu = NSMenu()
         menu.delegate = self
         item.menu = menu
@@ -631,20 +638,49 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
         case .rehearsing: name = "record.circle"
         case .idle: name = cursor.hidden ? "cursorarrow.slash" : "cursorarrow.rays"
         }
-        if let img = NSImage(systemSymbolName: name, accessibilityDescription: "Spot") {
-            img.isTemplate = true
-            item.button?.image = img
-        }
-        var title = ""
+        var text = ""
         if session.active && store.settings.menuBarTimer {
             if let left = session.remaining {
-                title = left >= 0 ? " " + mmss(left) : " +" + mmss(left)
+                text = left >= 0 ? mmss(left) : "+" + mmss(left)
             } else {
-                title = " " + mmss(session.elapsed)
+                text = mmss(session.elapsed)
             }
         }
-        if item.button?.title != title { item.button?.title = title }
-        try? (cursor.hidden ? "hidden" : "visible").write(to: stateURL, atomically: true, encoding: .utf8)
+        let face = name + "|" + text
+        if face != shownFace {
+            shownFace = face
+            item.button?.image = statusImage(symbol: name, text: text)
+        }
+        let state = cursor.hidden ? "hidden" : "visible"
+        if state != writtenState {
+            writtenState = state
+            try? state.write(to: stateURL, atomically: true, encoding: .utf8)
+        }
+    }
+
+    /// The icon, with the clock drawn into it during a session. The clock is part of the
+    /// picture and not the item's title on purpose: menu-bar managers (Thaw, Ice, Bartender)
+    /// tell items apart by their title, so a title that changes every second looks to them
+    /// like a stream of new items, each filed under "hidden".
+    private func statusImage(symbol: String, text: String) -> NSImage? {
+        let config = NSImage.SymbolConfiguration(pointSize: 14, weight: .medium)
+        guard let icon = NSImage(systemSymbolName: symbol, accessibilityDescription: "Spot")?.withSymbolConfiguration(config) else { return nil }
+        guard !text.isEmpty else {
+            icon.isTemplate = true
+            return icon
+        }
+        let attrs: [NSAttributedString.Key: Any] = [.font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium),
+                                                    .foregroundColor: NSColor.black]
+        let label = (text as NSString).size(withAttributes: attrs)
+        let size = NSSize(width: ceil(icon.size.width + 5 + label.width), height: ceil(max(icon.size.height, label.height)))
+        let image = NSImage(size: size, flipped: false) { _ in
+            icon.draw(in: NSRect(x: 0, y: (size.height - icon.size.height) / 2, width: icon.size.width, height: icon.size.height))
+            (text as NSString).draw(at: NSPoint(x: icon.size.width + 5, y: (size.height - label.height) / 2), withAttributes: attrs)
+            return true
+        }
+        image.isTemplate = true
+        image.accessibilityDescription = "Spot"
+        return image
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
@@ -791,10 +827,15 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
             GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID),
                               nil, MemoryLayout<EventHotKeyID>.size, nil, &id)
             let me = Unmanaged<AppController>.fromOpaque(ctx!).takeUnretainedValue()
-            if id.id == 1 { me.toggleCursor("hotkey") } else { me.menuPresent() }
+            switch id.id {
+            case 1: me.toggleCursor("hotkey")
+            case 2: me.menuPresent()
+            default: me.openSettings()
+            }
             return noErr
         }, 1, &spec, Unmanaged.passUnretained(self).toOpaque(), nil)
-        for (n, code) in [(UInt32(1), kVK_ANSI_C), (UInt32(2), kVK_ANSI_P)] {
+        // C: cursor. P: present. S: settings, for when the menu-bar icon is out of sight.
+        for (n, code) in [(UInt32(1), kVK_ANSI_C), (UInt32(2), kVK_ANSI_P), (UInt32(3), kVK_ANSI_S)] {
             var ref: EventHotKeyRef?
             let st = RegisterEventHotKey(UInt32(code), UInt32(controlKey | optionKey),
                                          EventHotKeyID(signature: 0x53504F54, id: n), GetApplicationEventTarget(), 0, &ref)

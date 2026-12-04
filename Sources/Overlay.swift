@@ -158,7 +158,7 @@ final class Overlay {
     private(set) var blackedOut = false
 
     /// Spot is driving the remote, so the screen feed is worth keeping warm.
-    var live = false { didSet { if live != oldValue { live ? prewarm() : feed.stop() } } }
+    var live = false { didSet { if live != oldValue { live ? prewarm() : feed.stop(); updatePresence() } } }
     /// Zoom was asked for but macOS has not allowed screen capture.
     var onNeedsScreenAccess: (() -> Void)?
 
@@ -240,7 +240,28 @@ final class Overlay {
         style()
         show(false, animated: false)
         black.opacity = blackedOut ? 1 : 0
-        w.orderFrontRegardless()
+        updatePresence()
+    }
+
+    /// Something is on screen, or may be at any moment.
+    private var needed: Bool {
+        live || visible || blackedOut || stroke != nil || !(inkHost.sublayers ?? []).isEmpty
+    }
+
+    /// Keep the overlay window on screen only while it has a job. It covers the whole
+    /// display, menu bar included, and a permanent window there, even a clear one that
+    /// passes clicks through, gets in the way of tools that manage the menu bar.
+    private func updatePresence() {
+        guard let w = window else { return }
+        if needed {
+            if !w.isVisible { w.orderFrontRegardless() }
+        } else if w.isVisible {
+            // Leave time for a fade to finish.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { [weak self] in
+                guard let self = self, !self.needed else { return }
+                self.window?.orderOut(nil)
+            }
+        }
     }
 
     private func style() {
@@ -616,6 +637,7 @@ final class Overlay {
             if m != .zoom { lens.contents = nil }
             if !live { feed.stop() }
         }
+        updatePresence()
     }
 
     // MARK: ink
@@ -642,6 +664,7 @@ final class Overlay {
         inkHost.addSublayer(s)
         stroke = s
         strokePath = p
+        updatePresence()
         // A small dot shows where the pen is.
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -660,7 +683,10 @@ final class Overlay {
         DispatchQueue.main.asyncAfter(deadline: .now() + fade) {
             CATransaction.begin()
             CATransaction.setAnimationDuration(0.6)
-            CATransaction.setCompletionBlock { s.removeFromSuperlayer() }
+            CATransaction.setCompletionBlock { [weak self] in
+                s.removeFromSuperlayer()
+                self?.updatePresence()
+            }
             s.opacity = 0
             CATransaction.commit()
         }
@@ -668,6 +694,7 @@ final class Overlay {
 
     func clearInk() {
         inkHost.sublayers?.forEach { $0.removeFromSuperlayer() }
+        updatePresence()
     }
 
     // MARK: blackout
@@ -679,6 +706,7 @@ final class Overlay {
         CATransaction.setAnimationDuration(0.35)
         black.opacity = on ? 1 : 0
         CATransaction.commit()
+        updatePresence()
     }
 
     /// Release everything (end of a session).

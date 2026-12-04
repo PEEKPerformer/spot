@@ -71,8 +71,8 @@ off.
 
 Present a deck in the Figma desktop app and a session starts. To start or stop one by hand,
 press Ctrl+Option+P. Press Ctrl+Option+C to show or hide the cursor. Everything else is in the
-menu-bar icon and its Settings window. If a menu-bar manager hides the icon, open `Spot.app`
-again to bring up Settings. The Setup tab shows the state of the three permissions.
+menu-bar icon and its Settings window. Ctrl+Option+S opens Settings directly, for when a
+menu-bar manager or the notch hides the icon. The Setup tab shows the state of the three permissions.
 
 On the remote, during a session:
 
