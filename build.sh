@@ -18,6 +18,7 @@ cat > "$app/Contents/Info.plist" <<'EOF'
   <key>CFBundleShortVersionString</key><string>1.0</string>
   <key>CFBundleVersion</key><string>1</string>
   <key>LSUIElement</key><true/>
+  <key>NSMicrophoneUsageDescription</key><string>Spot records what you say during a practice run, so you can review it slide by slide.</string>
   <key>LSMinimumSystemVersion</key><string>13.0</string>
 </dict>
 </plist>

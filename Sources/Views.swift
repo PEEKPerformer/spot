@@ -1,6 +1,7 @@
 // The presenter's private head-up display and the settings window.
 
 import AppKit
+import AVFoundation
 import IOKit.hid
 import SwiftUI
 
@@ -122,6 +123,9 @@ struct HUDView: View {
             } else {
                 Label("Remote asleep or not connected", systemImage: "exclamationmark.triangle.fill").foregroundColor(.red)
             }
+            if session.recording {
+                Label("Recording", systemImage: "mic.fill").foregroundColor(.red)
+            }
             Spacer()
             Text(Date(), style: .time).foregroundColor(.secondary)
         }
@@ -179,7 +183,7 @@ protocol AppActions: AnyObject {
     func demoPointer()
 }
 
-enum SettingsTab: Int { case talks, pointer, buttons, presenting, setup, review }
+enum SettingsTab: Int { case talks, pointer, buttons, presenting, setup, review, trends }
 
 struct SettingsView: View {
     @ObservedObject var store: Store
@@ -187,14 +191,17 @@ struct SettingsView: View {
     @ObservedObject var remote: Remote
     @ObservedObject var figma: FigmaWatcher
     @ObservedObject var focus: FocusControl
+    @ObservedObject var transcriber: Transcriber
     weak var actions: AppActions?
     @State var tab = 0
+    /// Open the Review tab on its across-runs view.
+    var opensOnTrends = false
 
     var body: some View {
         TabView(selection: $tab) {
             TalksTab(store: store, session: session, figma: figma, actions: actions)
                 .tabItem { Text("Talks") }.tag(SettingsTab.talks.rawValue)
-            ReviewTab(store: store)
+            ReviewTab(store: store, transcriber: transcriber, across: opensOnTrends)
                 .tabItem { Text("Review") }.tag(SettingsTab.review.rawValue)
             PointerTab(store: store, actions: actions)
                 .tabItem { Text("Pointer") }.tag(SettingsTab.pointer.rawValue)
@@ -498,7 +505,9 @@ struct SectionsEditor: View {
 
 struct ReviewTab: View {
     @ObservedObject var store: Store
+    @ObservedObject var transcriber: Transcriber
     @State private var selected: UUID?
+    @State var across = false
 
     private var run: RunRecord? { store.runs.first { $0.id == selected } ?? store.runs.last }
     private static let stamp: DateFormatter = {
@@ -506,6 +515,10 @@ struct ReviewTab: View {
         f.dateFormat = "MMM d, h:mm a"
         return f
     }()
+
+    private func kind(_ r: RunRecord) -> String {
+        r.mode == "rehearsing" ? ", rehearsal" : r.practice ? ", practice" : ""
+    }
 
     var body: some View {
         if store.runs.isEmpty {
@@ -520,15 +533,31 @@ struct ReviewTab: View {
                 List(selection: Binding(get: { run?.id }, set: { selected = $0 })) {
                     ForEach(store.runs.reversed()) { r in
                         VStack(alignment: .leading) {
-                            Text(Self.stamp.string(from: r.date))
-                            Text("\(r.talkName.isEmpty ? "No talk" : r.talkName), \(mmss(r.duration))" + (r.mode == "rehearsing" ? ", rehearsal" : ""))
+                            HStack(spacing: 4) {
+                                Text(Self.stamp.string(from: r.date))
+                                if RunFolder.hasAudio(r) { Image(systemName: RunFolder.transcribed(r) ? "text.bubble" : "mic").font(.caption) }
+                            }
+                            Text("\(r.talkName.isEmpty ? "No talk" : r.talkName), \(mmss(r.duration))" + kind(r))
                                 .font(.caption).foregroundColor(.secondary).lineLimit(1)
                         }.tag(Optional(r.id))
                     }
                 }
                 .frame(width: 190)
                 .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.secondary.opacity(0.35)))
-                if let r = run { RunDetail(run: r) { store.runs.removeAll { $0.id == r.id } } }
+                if let r = run {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Picker("", selection: $across) {
+                            Text("This run").tag(false)
+                            Text("Across runs").tag(true)
+                        }
+                        .pickerStyle(.segmented).labelsHidden().frame(width: 220)
+                        if across {
+                            TrendsView(runs: Trends.comparable(to: r, in: store.runs), name: r.talkName)
+                        } else {
+                            RunDetail(run: r, store: store, transcriber: transcriber)
+                        }
+                    }
+                }
             }
         }
     }
@@ -536,7 +565,8 @@ struct ReviewTab: View {
 
 struct RunDetail: View {
     let run: RunRecord
-    let delete: () -> Void
+    @ObservedObject var store: Store
+    @ObservedObject var transcriber: Transcriber
 
     private var unit: String { run.positionsAreSlides ? "Slide" : "Step" }
     private func plan(_ i: Int) -> Double? { i < run.planSeconds.count ? run.planSeconds[i] : nil }
@@ -560,6 +590,7 @@ struct RunDetail: View {
             Text(run.talkName.isEmpty ? "No talk" : run.talkName).font(.headline)
             Text(summary)
             Note(worst)
+            if let folder = RunFolder.url(run) { recording(folder) }
             ScrollView {
                 VStack(alignment: .leading, spacing: 3) {
                     // Slides that were skipped or never reached are left out.
@@ -570,10 +601,45 @@ struct RunDetail: View {
             HStack {
                 Note("Bar: time on the slide. Line: its budget.")
                 Spacer()
-                Button("Delete Run", action: delete)
+                Button("Delete Run") {
+                    if let folder = RunFolder.url(run) { NSWorkspace.shared.recycle([folder]) }
+                    store.runs.removeAll { $0.id == run.id }
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// The recording of a practice run: transcribe it, or open what was made from it.
+    private func recording(_ folder: URL) -> some View {
+        let done = RunFolder.transcribed(run)
+        let audio = RunFolder.hasAudio(run)
+        let working = transcriber.busy == folder.path
+        let missing = Transcriber.ready(store.settings.whisperModel)
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                if working {
+                    ProgressView().controlSize(.small)
+                    Text("Transcribing…")
+                } else if audio {
+                    Button(done ? "Transcribe Again" : "Transcribe") { transcriber.start(folder, settings: store.settings) }
+                        .disabled(transcriber.busy != nil || missing != nil)
+                }
+                Button("Open Notes") { NSWorkspace.shared.open(RunFolder.notes(folder)) }
+                Button("Show Folder") { NSWorkspace.shared.activateFileViewerSelecting([folder]) }
+            }
+            if !transcriber.problem.isEmpty && !working {
+                Note(transcriber.problem, color: .red)
+            } else if let missing = missing, audio, !done {
+                Note(missing, color: .orange)
+            } else {
+                Note(!audio ? "Timings saved; no audio was recorded."
+                     : done ? "Transcribed. The notes give what was said on each slide."
+                     : "Audio recorded. Transcribing runs Whisper on this Mac and can take a minute or two.")
+            }
+        }
+        // Look at the files again when a transcription lands.
+        .id(transcriber.finished)
     }
 
     private func row(_ i: Int) -> some View {
@@ -596,6 +662,104 @@ struct RunDetail: View {
                 Text(abs(over(i)) < 1 ? "" : (over(i) > 0 ? "+" : "-") + mmss(over(i)))
                     .monospacedDigit().foregroundColor(late ? .orange : .secondary).frame(width: 52, alignment: .leading)
             }
+        }
+        .font(.system(size: 12))
+    }
+}
+
+/// How the same talk went over several runs: is it settling on its length, and which
+/// slides are long every time rather than once.
+struct TrendsView: View {
+    let runs: [RunRecord]
+    let name: String
+
+    private var rows: [SlideTrend] { Trends.rows(runs) }
+    private var unit: String { runs.last?.positionsAreSlides == true ? "slide" : "step" }
+    private static let day: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "MMM d, h:mm a"
+        return f
+    }()
+
+    private var findings: [String] {
+        let repeat2 = rows.filter { $0.runs >= 2 }
+        var out: [String] = []
+        let over = repeat2.filter { $0.over > 5 }.sorted { $0.over > $1.over }.prefix(3)
+        if !over.isEmpty {
+            out.append("Long every time: " + over.map { "\(unit) \($0.position + 1) (median +\(mmss($0.over)))" }.joined(separator: ", ") + ".")
+        }
+        let loose = repeat2.filter { $0.spread > 10 }.sorted { $0.spread > $1.spread }.prefix(3)
+        if !loose.isEmpty {
+            out.append("Least settled: " + loose.map { "\(unit) \($0.position + 1) (\(mmss($0.low)) to \(mmss($0.high)))" }.joined(separator: ", ") + ".")
+        }
+        if out.isEmpty && !repeat2.isEmpty { out.append("No \(unit) is over budget on the median, and none varies by more than 10 s.") }
+        return out
+    }
+
+    var body: some View {
+        if runs.count < 2 {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(name.isEmpty ? "No talk" : name).font(.headline)
+                Text("One run of this talk so far. Trends appear from the second run.").foregroundColor(.secondary)
+                Spacer()
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("\(name.isEmpty ? "No talk" : name): \(runs.count) runs").font(.headline)
+                totals
+                ForEach(findings, id: \.self) { Note($0) }
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 3) {
+                        ForEach(rows) { row($0) }
+                    }
+                    .padding(.trailing, 8)
+                }
+                Note("Bar: median time. Thin line: shortest to longest. Tick: budget.")
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private var totals: some View {
+        let recent = Array(runs.suffix(6))
+        let top = max(recent.map { max($0.duration, $0.target) }.max() ?? 1, 1)
+        let width = 250.0
+        return VStack(alignment: .leading, spacing: 3) {
+            ForEach(recent) { r in
+                HStack(spacing: 8) {
+                    Text(Self.day.string(from: r.date)).frame(width: 110, alignment: .trailing).foregroundColor(.secondary)
+                    ZStack(alignment: .leading) {
+                        Rectangle().fill(Color.secondary.opacity(0.12)).frame(width: width, height: 10)
+                        Rectangle().fill(r.target > 0 && r.duration > r.target + 5 ? Color.orange : Color.accentColor)
+                            .frame(width: max(1, width * r.duration / top), height: 10)
+                        if r.target > 0 { Rectangle().fill(Color.primary).frame(width: 2, height: 14).offset(x: width * r.target / top - 1) }
+                    }
+                    Text(mmss(r.duration)).monospacedDigit()
+                }
+                .font(.system(size: 12))
+            }
+        }
+    }
+
+    private func row(_ t: SlideTrend) -> some View {
+        let scale = max(rows.map { max($0.high, $0.budget ?? 0) }.max() ?? 1, 1)
+        let width = 250.0
+        let late = t.runs >= 2 && t.over > max(5, (t.budget ?? 0) * 0.1)
+        return HStack(spacing: 8) {
+            Text("\(unit.capitalized) \(t.position + 1)").frame(width: 62, alignment: .trailing).foregroundColor(.secondary)
+            ZStack(alignment: .leading) {
+                Rectangle().fill(Color.secondary.opacity(0.12)).frame(width: width, height: 12)
+                Rectangle().fill(t.budget == nil ? Color.accentColor : late ? Color.orange : Color.green)
+                    .frame(width: max(1, width * t.median / scale), height: 12)
+                Rectangle().fill(Color.primary.opacity(0.75))
+                    .frame(width: max(1, width * (t.high - t.low) / scale), height: 2).offset(x: width * t.low / scale)
+                if let b = t.budget {
+                    Rectangle().fill(Color.primary).frame(width: 2, height: 16).offset(x: width * b / scale - 1)
+                }
+            }
+            Text(mmss(t.median)).monospacedDigit().frame(width: 40, alignment: .trailing)
+            Text(t.runs > 1 ? "\(mmss(t.low)) to \(mmss(t.high))" : "1 run").monospacedDigit().foregroundColor(.secondary)
         }
         .font(.system(size: 12))
     }
@@ -699,6 +863,11 @@ struct SessionTab: View {
 
     var body: some View {
         Form {
+            Toggle("Practice mode: record what I say", isOn: $store.settings.practice)
+            Toggle("Transcribe each practice run when it ends", isOn: $store.settings.autoTranscribe)
+                .disabled(!store.settings.practice)
+            Note("For rehearsing. Each session is recorded from the microphone and saved with its slide timings, and the Review tab can turn it into what you said on each slide. Practice mode switches itself off the next day, so a real talk is not recorded by accident.")
+            Divider().padding(.vertical, 4)
             Toggle("Start and stop with Figma's present mode", isOn: $store.settings.autoSession)
             Note("Presenting a deck in the Figma desktop app starts a session, and leaving present mode ends it. Ctrl+Option+P does the same by hand.")
             Divider().padding(.vertical, 4)
@@ -763,6 +932,7 @@ struct SetupTab: View {
     var body: some View {
         // The grants change outside the app, so look again every couple of seconds.
         TimelineView(.periodic(from: .now, by: 2)) { _ in
+            ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 Text("Permissions").font(.headline)
                 PermissionRow(title: "Input Monitoring",
@@ -776,6 +946,10 @@ struct SetupTab: View {
                               granted: ScreenFeed.allowed,
                               why: "Lets the zoom show a live, magnified copy of the screen. Nothing is recorded or saved. macOS asks once more the first time a zoom opens.",
                               pane: "Privacy_ScreenCapture")
+                PermissionRow(title: "Microphone",
+                              granted: Recorder.permission == .authorized,
+                              why: "Lets practice mode record what you say. Not used outside practice mode.",
+                              pane: "Privacy_Microphone")
                 Note("In each pane, switch Spot on. If macOS offers to quit and reopen Spot, accept: it restarts itself.")
                 HStack(alignment: .top, spacing: 10) {
                     Image(systemName: focus.installed ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
@@ -791,6 +965,16 @@ struct SetupTab: View {
                         Button(focus.installing ? "Waiting for You to Add Them…" : "Add the Shortcuts…") { focus.install() }
                             .disabled(focus.installing)
                     }
+                }
+                HStack(alignment: .top, spacing: 10) {
+                    let missing = Transcriber.ready(store.settings.whisperModel)
+                    Image(systemName: missing == nil ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
+                        .foregroundColor(missing == nil ? .green : .orange).font(.system(size: 18))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Transcription").fontWeight(.medium)
+                        Note(missing ?? "Whisper runs on this Mac, with the model \(Transcriber.model(store.settings.whisperModel)?.lastPathComponent ?? "")\(Transcriber.voiceModel == nil ? "" : " and silence detection"). Nothing is sent anywhere.")
+                    }
+                    Spacer()
                 }
                 Divider()
                 Text("Remote").font(.headline)
@@ -816,7 +1000,8 @@ struct SetupTab: View {
                      3 long: time is up
                      """)
                     .font(.system(size: 12)).foregroundColor(.secondary)
-                Spacer()
+            }
+            .padding(.trailing, 8)
             }
         }
     }

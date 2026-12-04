@@ -16,6 +16,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
     let hud = HUD()
     let figma = FigmaWatcher()
     let focus = FocusControl()
+    let recorder = Recorder()
+    let transcriber = Transcriber()
 
     private var item: NSStatusItem!
     private var settingsWindow: NSWindow?
@@ -33,6 +35,12 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
     /// The running session was started by Figma entering present mode.
     private var autoStarted = false
     private var autoStop: DispatchWorkItem?
+    /// Where the running practice session is being saved, and how long after its start
+    /// the recording began.
+    private var runFolder: URL?
+    private var audioOffset = 0.0
+    private var practiceWas = false
+    private static let micNotice = "The microphone hears nothing"
     private var mouseMonitor: Any?
     private var lastMouse = Date.distantPast
     /// In a session: keep the cursor hidden except while the mouse or trackpad is in use.
@@ -61,6 +69,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
         // A crash mid-talk must not leave Do Not Disturb on either.
         focus.end()
         focus.refresh()
+        practiceWas = store.settings.practice
+        expirePractice()
         overlay.apply(store.settings)
         remote.strength = UInt8(store.settings.buzzStrength)
         session.onBuzz = { [unowned self] in self.remote.buzz($0) }
@@ -101,6 +111,15 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
             if self.session.active {
                 let w = (self.session.armed || self.session.elapsed < 12) ? self.preflight() : []
                 if w != self.session.warnings { self.session.warnings = w }
+            }
+            if self.session.recording {
+                // A muted or wrong microphone would waste the whole rehearsal: say so early.
+                let quiet = self.session.running && self.recorder.silentFor > 20
+                if quiet && self.session.notice.isEmpty {
+                    self.session.notice = Self.micNotice
+                } else if !quiet && self.session.notice == Self.micNotice {
+                    self.session.notice = ""
+                }
             }
         }
         every(600) { [unowned self] in self.remote.readBattery() }
@@ -333,6 +352,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
 
     private func settingsChanged() {
         let s = store.settings
+        if s.practice && !practiceWas && s.practiceDay != Self.today { store.settings.practiceDay = Self.today }
+        practiceWas = s.practice
         overlay.apply(s)
         remote.strength = UInt8(min(max(s.buzzStrength, 0), 255))
         if s.navKeys != .native && !AXIsProcessTrusted() {
@@ -347,8 +368,25 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
 
     func startSession(_ mode: Session.Mode) {
         guard !session.active else { return }
+        expirePractice()
         let s = store.settings
         session.start(mode, talk: talkForOpenDeck(), armed: s.armedStart)
+        runFolder = nil
+        audioOffset = 0
+        if s.practice, let folder = RunFolder.create(talk: session.talk?.name ?? "") {
+            runFolder = folder
+            recorder.start(to: RunFolder.audio(folder), began: { [weak self] at in
+                guard let self = self else { return }
+                // The answer to the permission prompt can arrive after the session has gone.
+                guard self.session.active, self.runFolder == folder else { self.recorder.stop(); return }
+                self.audioOffset = at.timeIntervalSince(self.session.began ?? at)
+                self.session.recording = true
+                log("recording to \(folder.lastPathComponent)")
+            }, denied: { [weak self] in
+                self?.session.notice = "No microphone access: this run is not recorded"
+                log("microphone unavailable, not recording")
+            })
+        }
         armedHold = false
         zoomTilt = false
         autoStarted = false
@@ -381,7 +419,20 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
     func stopSession() {
         guard session.active else { return }
         let mode = session.mode
-        let record = session.stop()
+        recorder.stop()
+        var record = session.stop()
+        if let folder = runFolder {
+            runFolder = nil
+            record.practice = true
+            if record.duration >= 5 {
+                record.folder = folder.path
+                record.audioOffset = audioOffset
+                RunFolder.save(record)
+                if store.settings.autoTranscribe && RunFolder.hasAudio(record) { transcriber.start(folder, settings: store.settings) }
+            } else {
+                try? FileManager.default.removeItem(at: folder)      // an accidental start
+            }
+        }
         autoStarted = false
         autoStop?.cancel()
         demo?.invalidate()
@@ -402,7 +453,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
         if mode == .rehearsing && !record.steps.isEmpty { saveRehearsal(record) }
         // After a rehearsal, go straight to how the time was spent. Never after a real talk:
         // a window must not pop up in front of an audience.
-        if mode == .rehearsing && record.duration >= 5 { openSettings(tab: SettingsTab.review.rawValue) }
+        if (mode == .rehearsing || record.practice) && record.duration >= 5 { openSettings(tab: SettingsTab.review.rawValue) }
         updateOwnership()
         refresh()
     }
@@ -457,10 +508,30 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
         }
     }
 
+    /// Practice mode lasts for the day it was switched on.
+    private func expirePractice() {
+        let s = store.settings
+        guard s.practice, s.practiceDay != Self.today else { return }
+        log("practice mode was switched on \(s.practiceDay.isEmpty ? "earlier" : s.practiceDay): switching it off")
+        practiceWas = false
+        store.settings.practice = false
+    }
+
+    private static var today: String {
+        let f = DateFormatter()
+        f.dateFormat = "yyyy-MM-dd"
+        return f.string(from: Date())
+    }
+
     /// What could go wrong with this session, checked before the clock starts.
     private func preflight() -> [String] {
         var out: [String] = []
         let s = store.settings
+        if s.practice {
+            out.append(Recorder.permission == .denied || Recorder.permission == .restricted
+                       ? "Practice mode, but no microphone access: see Settings, Setup"
+                       : "Practice mode: this session is recorded")
+        }
         if !remote.connected {
             out.append("Remote asleep: press a button to wake it")
         } else if let b = remote.battery, b <= 20 {
@@ -476,7 +547,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
         } else if session.plan == nil, figma.slide != nil, session.talk?.lastSlide == 0, figma.total == nil {
             out.append("No last slide set: pace starts at the first slide change")
         }
-        if Screens.presenter(s.audienceScreen) == nil && !s.hudOnSingleScreen {
+        if Screens.presenter(s.audienceScreen) == nil && !s.hudOnSingleScreen && !s.practice {
             out.append("One display: this panel is hidden")
         }
         if s.doNotDisturb && !focus.installed { out.append("Do Not Disturb is not set up: see Settings, Setup") }
@@ -490,7 +561,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
         guard s.showHUD else { hud.hide(); return }
         if let screen = Screens.presenter(s.audienceScreen) {
             hud.show(on: screen, session: session, remote: remote)
-        } else if s.hudOnSingleScreen, let screen = Screens.audience(s.audienceScreen) {
+        } else if s.hudOnSingleScreen || s.practice, let screen = Screens.audience(s.audienceScreen) {
+            // Practising alone on one display, there is no audience to keep the panel from.
             hud.show(on: screen, session: session, remote: remote)
         } else {
             hud.hide()
@@ -605,6 +677,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
             i.representedObject = t.id
             i.state = t.id == store.settings.selectedTalk ? .on : .off
         }
+        let practice = add("Practice Mode (records audio)", #selector(menuPractice))
+        practice.state = store.settings.practice ? .on : .off
+        practice.isEnabled = !session.active
         let talkItem = menu.addItem(withTitle: "Talk: \(store.selectedTalk?.name ?? "none")", action: nil, keyEquivalent: "")
         talkItem.submenu = talks
         talkItem.isEnabled = !session.active
@@ -646,6 +721,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
     @objc private func menuStop() { stopSession() }
     @objc private func menuCursor() { toggleCursor("menu") }
     @objc private func menuSettings() { openSettings() }
+    @objc private func menuPractice() { store.settings.practice.toggle() }
     @objc private func menuReview() { openSettings(tab: SettingsTab.review.rawValue) }
     @objc private func menuTalk(_ sender: NSMenuItem) { store.settings.selectedTalk = sender.representedObject as? UUID }
     @objc private func menuStyle(_ sender: NSMenuItem) {
@@ -671,7 +747,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
             settingsWindow = w
         }
         settingsWindow?.contentView = NSHostingView(
-            rootView: SettingsView(store: store, session: session, remote: remote, figma: figma, focus: focus, actions: self, tab: tab))
+            rootView: SettingsView(store: store, session: session, remote: remote, figma: figma, focus: focus,
+                                   transcriber: transcriber, actions: self,
+                                   tab: tab == SettingsTab.trends.rawValue ? SettingsTab.review.rawValue : tab,
+                                   opensOnTrends: tab == SettingsTab.trends.rawValue))
         focus.refresh()
         NSApp.activate(ignoringOtherApps: true)
         settingsWindow?.makeKeyAndOrderFront(nil)
@@ -692,6 +771,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
         case "settings": openSettings(tab: parts.count > 1 ? Int(parts[1]) ?? 0 : 0)
         case "settings.close": settingsWindow?.orderOut(nil)
         case "demo": demoPointer()
+        case "practice.on": store.settings.practice = true
+        case "practice.off": store.settings.practice = false
         case "where":
             let w = item.button?.window
             log("overlay: \(overlay.debugState)")

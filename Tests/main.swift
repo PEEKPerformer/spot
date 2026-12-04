@@ -237,6 +237,90 @@ do {
     check(run.planSeconds == [60, 60, 60], "the plan is saved with the run")
 }
 
+// MARK: the timeline of a run
+
+do {
+    let r = Rig(nil, mode: .rehearsing, armed: true)
+    r.session.setSlide(3, total: 20)
+    r.at(8)
+    r.session.startClock()
+    r.at(20); r.session.setSlide(4, total: 20)
+    r.at(26); r.session.toggleClock()             // pause: the wall clock keeps going
+    r.at(40); r.session.toggleClock()
+    r.at(45); r.session.setSlide(3, total: 20)
+    r.at(50)
+    let run = r.session.stop()
+    check(run.events.map { $0.position } == [0, 2, 3, 2], "every change of slide is on the timeline, with the return")
+    check(near(run.events[2].t, 20) && near(run.events[3].t, 45), "timeline times are wall-clock, not talk-clock")
+    check(near(run.clockStart, 8) && near(run.wallDuration, 50), "the run knows when the clock started and how long the session was")
+    check(near(run.duration, 28), "the paused time is not on the talk clock")
+}
+
+// MARK: words to slides
+
+func word(_ t: Double, _ text: String) -> SpokenWord { SpokenWord(t: t, end: t + 0.3, text: text) }
+
+do {
+    var run = RunRecord()
+    run.positionsAreSlides = true
+    run.events = [RunEvent(t: 0, position: 0), RunEvent(t: 30, position: 1), RunEvent(t: 50, position: 0)]
+    run.clockStart = 10
+    run.wallDuration = 70
+    run.audioOffset = 2                           // the recording began 2 s into the session
+    run.slideSeconds = [40, 20]
+    run.planSeconds = [30, 30]
+    run.duration = 60
+    run.talkName = "Test"
+    let words = [word(1, "Testing."), word(9, "Hello"), word(20, "um,"), word(27.9, "one."), word(28.1, "Two"), word(40, "you"), word(40.4, "know"), word(49, "back"), word(66, "end.")]
+    let stays = Report.slices(run: run, words: words)
+    check(stays.map { $0.position } == [0, 0, 1, 0], "the first slide is split where the clock started")
+    check(stays[0].beforeClock && !stays[1].beforeClock, "words before the clock are kept apart")
+    check(stays.map { $0.text } == ["Testing.", "Hello um, one.", "Two you know", "back end."], "each word lands on the slide that was up when it was said")
+    check(near(stays[2].from, 28) && near(stays[2].to, 48), "slide times are shifted by the recording's late start")
+    check(Report.fillers(in: words) == 2, "um and \"you know\" count as fillers")
+    let md = Report.markdown(run: run, words: words, model: "test")
+    check(md.contains("### Slide 1 (0:08 to 0:28, budget 0:30)") && md.contains("### Slide 1, again (0:48 to 1:08, budget 0:30)"), "the notes head each stay with its times")
+    check(md.contains("### Before the clock started (slide 1)"), "the notes keep the warm-up separate")
+    check(md.contains("| 1 | 0:40 | 0:30 | +0:10 | 5 | 8 | 1 |"), "the table gives time, budget, words, pace and fillers per slide")
+    check(!md.contains("\u{2014}"), "the notes use no em dashes")
+    let plain = Report.markdown(run: run, words: nil)
+    check(plain.contains("| 1 | 0:40 | 0:30 | +0:10 |") && !plain.contains("What was said"), "without a transcript the notes still give the timings")
+}
+
+do {
+    var run = RunRecord()
+    run.events = [RunEvent(t: 0, position: 0), RunEvent(t: 10, position: 1)]
+    run.clockStart = 0
+    run.wallDuration = 20
+    let stays = Report.slices(run: run, words: [word(8, "the"), word(9, "end."), word(9.7, "Going"), word(10.2, "back"), word(11, "now.")])
+    check(stays.map { $0.text } == ["the end.", "Going back now."], "a sentence that starts just before a slide change goes with the new slide")
+    let kept = Report.slices(run: run, words: [word(8, "almost"), word(9.7, "done"), word(10.2, "here.")])
+    check(kept.map { $0.text } == ["almost done", "here."], "a word in the middle of a sentence stays where it was heard")
+}
+
+do {
+    let json = #"{"transcription":[{"text":" Hi there, milliliters","tokens":[{"text":"[_BEG_]","offsets":{"from":0,"to":0}},{"text":" Hi","offsets":{"from":20,"to":130}},{"text":" there","offsets":{"from":260,"to":540}},{"text":",","offsets":{"from":540,"to":560}},{"text":" mill","offsets":{"from":5890,"to":6150}},{"text":"ilit","offsets":{"from":6150,"to":6350}},{"text":"ers","offsets":{"from":6440,"to":6630}},{"text":" [BLANK_AUDIO]","offsets":{"from":7000,"to":7100}}]}]}"#
+    let words = Whisper.words(from: json.data(using: .utf8)!)
+    check(words.map { $0.text } == ["Hi", "there,", "milliliters"], "Whisper's tokens are joined into words, and its noise labels dropped")
+    check(near(words[2].t, 5.89) && near(words[2].end, 6.63), "a word runs from its first token to its last")
+}
+
+// MARK: across runs
+
+do {
+    func run(_ secs: [Double]) -> RunRecord {
+        var r = RunRecord()
+        r.slideSeconds = secs
+        r.planSeconds = [60, 60, 60]
+        return r
+    }
+    let rows = Trends.rows([run([50, 90, 0]), run([70, 100, 30]), run([60, 80, 0])])
+    check(rows.count == 3 && near(rows[0].median, 60) && near(rows[1].median, 90), "the median time per slide across runs")
+    check(near(rows[1].low, 80) && near(rows[1].high, 100) && near(rows[1].over, 30), "with its range, and how far over budget it sits")
+    check(rows[2].runs == 1 && rows[2].latest == nil, "a slide only counts for the runs that stayed on it")
+    check(near(Trends.median([4, 1, 3, 2]), 2.5), "an even count takes the middle pair")
+}
+
 // MARK: saved files
 
 do {

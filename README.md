@@ -13,7 +13,10 @@ and draws its own pointer, zoom and ink over the slides.
 - **Automatic sessions.** Presenting a deck in Figma starts a session. Leaving present mode
   ends it. A talk linked to a deck is picked when you present that deck.
 - **Review.** After a run, the Review tab shows the time spent on each slide against its
-  budget.
+  budget. Across runs of the same talk it shows which slides are long every time and which
+  vary most.
+- **Practice mode.** Records what you say during a session. Whisper, running on the Mac,
+  turns the recording into a file that gives what was said on each slide.
 - **Pointer.** Hold the top button for a laser dot, spotlight, ring, zoom lens or full-screen
   zoom. The pointer is drawn in an overlay, so the system cursor never moves.
 - **Zoom.** Double-click the top button to swap the pointer for the zoom lens, then hold the
@@ -55,6 +58,7 @@ Spot asks for three permissions as it needs them:
 | Input Monitoring | Talking to the remote |
 | Accessibility | Reading the slide number from Figma |
 | Screen Recording | The two zoom styles |
+| Microphone | Recording in practice mode |
 
 Recent macOS versions list Accessibility under a pane titled "Device Control and Data Access".
 
@@ -88,6 +92,9 @@ The same binary is a command line for the running app:
 ./spot status                 # app, Options+ and remote state
 ./spot present start          # or: stop
 ./spot rehearse start         # record a rehearsal; stop saves it
+./spot practice on            # record sessions for review
+./spot runs                   # list recorded practice runs
+./spot transcribe             # transcribe the latest one
 ./spot settings               # open the Settings window
 ./spot buzz 3                 # vibrate the remote
 ./spot sim pointer.down       # feed a fake button event, for testing
@@ -96,6 +103,33 @@ The same binary is a command line for the running app:
 
 The log is `~/Library/Logs/spot.log`. Settings and talks are in
 `~/Library/Application Support/Spot/`.
+
+## Practice runs
+
+Switch on practice mode in Settings, Presenting, in the menu, or with `spot practice on`.
+While it is on, every session is recorded from the default microphone. Practice mode switches
+itself off the next day, so a real talk is not recorded by accident.
+
+Each run gets a folder in `~/Library/Application Support/Spot/Runs`:
+
+| File | Content |
+|------|---------|
+| `audio.m4a` | The recording, from the start of the session |
+| `run.json` | Time per slide, the plan, and when each slide came up |
+| `rehearsal.md` | A table of time, budget, words and pace per slide, then what was said on each slide in order |
+| `transcript.json` | Every word with its time and slide |
+
+The last two need a transcript. Transcription is a separate step: press Transcribe in the
+Review tab, run `spot transcribe`, or tick the option to do it after every practice run. It
+needs `whisper-cli` and a model:
+
+```sh
+brew install whisper-cpp
+./get-whisper-model.sh
+```
+
+Spot knows the second each slide changed, so a word's time says which slide it was spoken on.
+Whisper's word times are good to a few tenths of a second, and it leaves out many "um"s.
 
 ## How it shares the remote with Logi Options+
 
@@ -113,8 +147,9 @@ seconds during a session to keep the link up.
 ./test.sh
 ```
 
-The tests cover the pacing logic: plans, ahead and behind, buzz rules and run records. They
-run on a fake clock and need no remote.
+The tests cover the pacing logic (plans, ahead and behind, buzz rules, run records) and the
+practice reports (words to slides, the notes, trends). They run on a fake clock and need no
+remote.
 
 ## Source layout
 
@@ -124,6 +159,8 @@ run on a fake clock and need no remote.
 | `Sources/Figma.swift` | Reads the slide number, deck and sections from Figma through the accessibility tree |
 | `Sources/Session.swift` | The clock, the pacing plan, buzz cues |
 | `Sources/Focus.swift` | Do Not Disturb through the Shortcuts app |
+| `Sources/Recorder.swift` | Microphone recording, and running Whisper |
+| `Sources/Report.swift` | Words to slides, the readable notes, trends across runs |
 | `Tests/main.swift` | Tests for the pacing logic |
 | `Sources/Overlay.swift` | Pointer styles, zoom, ink, blackout, screen capture |
 | `Sources/Views.swift` | Clock panel, Settings window and run review (SwiftUI) |

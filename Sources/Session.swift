@@ -37,6 +37,12 @@ final class Session: ObservableObject {
     static let armedNotice = "Hold Next, or press it, to start the clock"
 
     private let now: () -> Date
+    /// When the session started, by the wall clock.
+    private(set) var began: Date?
+    private var events: [RunEvent] = []
+    private var clockStart = -1.0
+    /// Set by the app while the microphone is recording this session.
+    @Published var recording = false
     private var banked = 0.0            // time accumulated before the last pause
     private var resumed: Date?
     private var advances: [Double] = []
@@ -109,6 +115,7 @@ final class Session: ObservableObject {
         banked = 0; resumed = nil; elapsed = 0; step = 0; pace = nil
         advances = []; arrivals = [:]; dwell = [:]; accounted = 0
         firedCues = []; timeUpFired = false; nudgeLevel = 0
+        began = now(); events = []; clockStart = -1; recording = false
         running = false
         warnings = []
         notice = armed ? Session.armedNotice : ""
@@ -116,6 +123,7 @@ final class Session: ObservableObject {
         let t = Timer(timeInterval: 0.2, repeats: true) { [weak self] _ in self?.tick() }
         RunLoop.main.add(t, forMode: .common)
         timer = t
+        mark()
         if !armed { startClock() }
         log("\(mode.rawValue) started\(talk.map { " (\($0.name))" } ?? "")\(armed ? ", armed" : "")")
     }
@@ -128,6 +136,10 @@ final class Session: ObservableObject {
         record.talkName = talk?.name ?? ""
         record.mode = mode.rawValue
         record.target = talk?.target ?? 0
+        mark()
+        record.events = events
+        record.clockStart = clockStart
+        record.wallDuration = wall
         // With slide numbers the rehearsal is stored per slide: entry k is when slide k + 2
         // was first reached, which is when slide k + 1 was left.
         // A slide that was skipped over is given the arrival time of the next one reached,
@@ -157,6 +169,7 @@ final class Session: ObservableObject {
         resumed = nil
         notice = ""
         warnings = []
+        recording = false
         return record
     }
 
@@ -165,6 +178,7 @@ final class Session: ObservableObject {
         resumed = now()
         running = true
         notice = ""
+        if clockStart < 0 { clockStart = wall }
         if let s = slide, arrivals[s] == nil { arrivals[s] = elapsed }
         onBuzz?(.tick)
     }
@@ -193,6 +207,7 @@ final class Session: ObservableObject {
         sync()
         advances.append(elapsed)
         step += 1
+        mark()
         settle()
     }
 
@@ -201,6 +216,7 @@ final class Session: ObservableObject {
         sync()
         step -= 1
         if !advances.isEmpty { advances.removeLast() }
+        mark()
         settle()
     }
 
@@ -212,7 +228,17 @@ final class Session: ObservableObject {
         slideTotal = total
         guard active else { return }
         if let n = n, running, arrivals[n] == nil { arrivals[n] = elapsed }
+        mark()
         settle()
+    }
+
+    /// Seconds since the session started, by the wall clock.
+    private var wall: Double { began.map { now().timeIntervalSince($0) } ?? 0 }
+
+    /// Note the position, if it has changed, for lining a recording up with the slides.
+    private func mark() {
+        let p = position
+        if events.last?.position != p { events.append(RunEvent(t: wall, position: p)) }
     }
 
     // MARK: clock

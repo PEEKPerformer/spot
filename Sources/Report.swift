@@ -1,0 +1,290 @@
+// What a practice run leaves behind, and what can be learned from several of them.
+//
+// Each recorded run gets a folder under ~/Library/Application Support/Spot/Runs:
+//   audio.m4a        what the microphone heard, from the start of the session
+//   run.json         the run record: time per slide, the plan, when each slide came up
+//   transcript.json  every word with its time and slide (after transcription)
+//   rehearsal.md     the same thing laid out to be read: a table of time per slide, then
+//                    what was said on each slide in order
+// Spot knows the second each slide changed, so a word's time is enough to say which slide
+// it was spoken on.
+//
+// This file is Foundation only, so the tests can build it.
+
+import Foundation
+
+let runsDir = supportDir.appendingPathComponent("Runs")
+
+struct SpokenWord: Codable, Equatable {
+    /// Seconds into the audio.
+    var t: Double
+    var end: Double
+    var text: String
+}
+
+// MARK: - Whisper output
+
+enum Whisper {
+    /// Words with times, from whisper.cpp's full JSON output (`whisper-cli -ojf`). The file
+    /// lists tokens; a token that starts with a space starts a new word.
+    static func words(from data: Data) -> [SpokenWord] {
+        guard let top = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let segments = top["transcription"] as? [[String: Any]] else { return [] }
+        var out: [SpokenWord] = []
+        for segment in segments {
+            for token in (segment["tokens"] as? [[String: Any]]) ?? [] {
+                guard let text = token["text"] as? String, !text.isEmpty, !text.hasPrefix("[_"),
+                      let offsets = token["offsets"] as? [String: Any],
+                      let from = (offsets["from"] as? NSNumber)?.doubleValue,
+                      let to = (offsets["to"] as? NSNumber)?.doubleValue else { continue }
+                if text.hasPrefix(" ") || out.isEmpty {
+                    let word = text.trimmingCharacters(in: .whitespaces)
+                    if !word.isEmpty { out.append(SpokenWord(t: from / 1000, end: to / 1000, text: word)) }
+                } else {
+                    out[out.count - 1].text += text
+                    out[out.count - 1].end = to / 1000
+                }
+            }
+        }
+        // Whisper labels silence and noise in brackets: "[BLANK_AUDIO]", "(music)".
+        return out.filter { w in
+            !(w.text.hasPrefix("[") && w.text.contains("]")) && !(w.text.hasPrefix("(") && w.text.hasSuffix(")"))
+        }
+    }
+}
+
+// MARK: - Words to slides
+
+/// One stay on a slide: where the audio was, and what was said.
+struct Slice: Equatable {
+    var position: Int
+    var from: Double
+    var to: Double
+    var words: [SpokenWord]
+    /// The clock had not been started yet, so this is talk before the talk.
+    var beforeClock = false
+
+    var text: String { words.map { $0.text }.joined(separator: " ") }
+}
+
+enum Report {
+    static let fillerWords: Set<String> = ["um", "umm", "uh", "uhm", "er", "erm", "ah", "hmm", "mm", "basically"]
+    static let fillerPhrases = ["you know", "sort of", "kind of", "i mean"]
+
+    static func fillers(in words: [SpokenWord]) -> Int {
+        let plain = words.map { $0.text.lowercased().trimmingCharacters(in: CharacterSet.letters.inverted) }
+        let text = " " + plain.joined(separator: " ") + " "
+        return plain.filter { fillerWords.contains($0) }.count
+            + fillerPhrases.reduce(0) { $0 + text.components(separatedBy: " \($1) ").count - 1 }
+    }
+
+    /// Cut the words into stays on slides, in the order they happened.
+    static func slices(run: RunRecord, words: [SpokenWord]) -> [Slice] {
+        // Event times count from the start of the session; the audio started a moment later.
+        func audio(_ wall: Double) -> Double { max(0, wall - run.audioOffset) }
+        var marks = run.events.map { (t: audio($0.t), position: $0.position, clock: run.clockStart >= 0 && $0.t >= run.clockStart) }
+        if marks.isEmpty { marks = [(0, 0, run.clockStart >= 0)] }
+        // The clock usually starts in the middle of the first slide: split that stay in two.
+        if run.clockStart > 0, let i = marks.lastIndex(where: { $0.t < audio(run.clockStart) }), !marks[i].clock {
+            marks.insert((audio(run.clockStart), marks[i].position, true), at: i + 1)
+        }
+        let finish = max(audio(run.wallDuration), words.last?.end ?? 0, marks.last?.t ?? 0)
+        var out: [Slice] = []
+        var next = 0
+        for (i, m) in marks.enumerated() {
+            let to = i + 1 < marks.count ? marks[i + 1].t : finish
+            var said: [SpokenWord] = []
+            while next < words.count, words[next].t < to || i + 1 == marks.count {
+                said.append(words[next])
+                next += 1
+            }
+            if to - m.t < 0.05 && said.isEmpty { continue }
+            out.append(Slice(position: m.position, from: m.t, to: to, words: said, beforeClock: !m.clock))
+        }
+        // Whisper's word times are good to a few tenths of a second, and people change
+        // slide between sentences. So a word that opens a sentence just before a change
+        // of slide belongs with the slide that follows.
+        for i in out.indices.dropLast() {
+            let n = out[i].words.count
+            guard n >= 2, let last = out[i].words.last, out[i].to - last.t < 0.8,
+                  let stop = out[i].words[n - 2].text.last, ".?!".contains(stop),
+                  !(last.text.last.map { ".?!".contains($0) } ?? false) else { continue }
+            out[i + 1].words.insert(out[i].words.removeLast(), at: 0)
+        }
+        return out
+    }
+
+    // MARK: the readable file
+
+    private static func count(_ n: Int) -> String {
+        let f = NumberFormatter()
+        f.numberStyle = .decimal
+        return f.string(from: NSNumber(value: n)) ?? String(n)
+    }
+
+    static func markdown(run: RunRecord, words: [SpokenWord]?, model: String = "") -> String {
+        let unit = run.positionsAreSlides ? "Slide" : "Step"
+        let stamp = DateFormatter()
+        stamp.dateFormat = "yyyy-MM-dd HH:mm"
+        var md = "# \(run.mode == "rehearsing" ? "Rehearsal" : "Practice run"): \(run.talkName.isEmpty ? "no talk selected" : run.talkName)\n\n"
+        md += "- Date: \(stamp.string(from: run.date))\n"
+        if run.target > 0 {
+            let d = run.duration - run.target
+            md += "- Length: \(mmss(run.duration)) of \(mmss(run.target)) planned (\(abs(d) < 5 ? "on time" : d > 0 ? "\(mmss(d)) over" : "\(mmss(d)) to spare"))\n"
+        } else {
+            md += "- Length: \(mmss(run.duration))\n"
+        }
+        let visited = run.slideSeconds.indices.filter { run.slideSeconds[$0] >= 0.5 }
+        if let a = visited.first, let b = visited.last { md += "- \(unit)s visited: \(a + 1) to \(b + 1)\n" }
+
+        let stays = words.map { slices(run: run, words: $0) } ?? []
+        let spoken = stays.filter { !$0.beforeClock }
+        if let all = words {
+            let n = spoken.reduce(0) { $0 + $1.words.count }
+            md += "- Words: \(count(n))" + (run.duration >= 30 ? ", \(Int((Double(n) / run.duration * 60).rounded())) a minute overall" : "") + "\n"
+            md += "- Fillers: \(fillers(in: spoken.flatMap { $0.words })) (um, uh, er, ah, basically, you know, sort of, kind of, I mean). Whisper leaves out many of these, so read the count as a lower bound.\n"
+            md += "- Transcript: \(model.isEmpty ? "Whisper" : "Whisper, model \(model)"), \(count(all.count)) words in all. Times below are minutes:seconds into audio.m4a.\n"
+        } else if run.folder.isEmpty {
+            md += "- Audio: not recorded\n"
+        } else {
+            md += "- Audio: audio.m4a, not transcribed yet. Use Transcribe in Spot's Review tab, or run `spot transcribe`.\n"
+        }
+
+        md += "\n## Time per \(unit.lowercased())\n\n"
+        let hasPlan = !run.planSeconds.isEmpty
+        md += "| \(unit) | Time |" + (hasPlan ? " Budget | Over |" : "") + (words != nil ? " Words | Words/min | Fillers |" : "") + "\n"
+        md += "|---|---|" + (hasPlan ? "---|---|" : "") + (words != nil ? "---|---|---|" : "") + "\n"
+        for i in visited {
+            let secs = run.slideSeconds[i]
+            var row = "| \(i + 1) | \(mmss(secs)) |"
+            if hasPlan {
+                if i < run.planSeconds.count {
+                    let over = secs - run.planSeconds[i]
+                    row += " \(mmss(run.planSeconds[i])) | \(abs(over) < 1 ? "" : (over > 0 ? "+" : "-") + mmss(over)) |"
+                } else {
+                    row += " not paced | |"
+                }
+            }
+            if words != nil {
+                let said = spoken.filter { $0.position == i }.flatMap { $0.words }
+                row += " \(said.count) | \(secs >= 10 ? String(Int((Double(said.count) / secs * 60).rounded())) : "") | \(fillers(in: said)) |"
+            }
+            md += row + "\n"
+        }
+
+        guard words != nil else { return md }
+        md += "\n## What was said\n"
+        var seen = Set<Int>()
+        for s in stays where !s.words.isEmpty || s.to - s.from >= 3 {
+            var title = "\(unit) \(s.position + 1)"
+            if s.beforeClock {
+                title = "Before the clock started (\(unit.lowercased()) \(s.position + 1))"
+            } else if !seen.insert(s.position).inserted {
+                title += ", again"
+            }
+            var detail = "\(mmss(s.from)) to \(mmss(s.to))"
+            if !s.beforeClock, s.position < run.planSeconds.count { detail += ", budget \(mmss(run.planSeconds[s.position]))" }
+            md += "\n### \(title) (\(detail))\n\n"
+            md += (s.words.isEmpty ? "*Nothing said.*" : s.text) + "\n"
+        }
+        return md
+    }
+}
+
+// MARK: - Run folders
+
+enum RunFolder {
+    static func url(_ run: RunRecord) -> URL? { run.folder.isEmpty ? nil : URL(fileURLWithPath: run.folder) }
+    static func audio(_ folder: URL) -> URL { folder.appendingPathComponent("audio.m4a") }
+    static func notes(_ folder: URL) -> URL { folder.appendingPathComponent("rehearsal.md") }
+    static func transcript(_ folder: URL) -> URL { folder.appendingPathComponent("transcript.json") }
+
+    static func hasAudio(_ run: RunRecord) -> Bool { url(run).map { FileManager.default.fileExists(atPath: audio($0).path) } ?? false }
+    static func transcribed(_ run: RunRecord) -> Bool { url(run).map { FileManager.default.fileExists(atPath: transcript($0).path) } ?? false }
+
+    /// A new folder for a run starting now.
+    static func create(talk: String, date: Date = Date()) -> URL? {
+        let f = DateFormatter()
+        f.dateFormat = "yyyy-MM-dd HHmmss"
+        let safe = talk.components(separatedBy: CharacterSet(charactersIn: "/:\\")).joined(separator: "-")
+        let url = runsDir.appendingPathComponent(f.string(from: date) + (safe.isEmpty ? "" : " " + safe))
+        do { try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true) } catch { return nil }
+        return url
+    }
+
+    static func load(_ folder: URL) -> RunRecord? {
+        (try? Data(contentsOf: folder.appendingPathComponent("run.json"))).flatMap { lenient($0, fallback: RunRecord()) }
+    }
+
+    private struct Saved: Codable {
+        var model: String
+        var words: [Entry]
+        struct Entry: Codable {
+            var t: Double, end: Double, text: String, slide: Int
+        }
+    }
+
+    static func words(_ folder: URL) -> (words: [SpokenWord], model: String)? {
+        guard let data = try? Data(contentsOf: transcript(folder)), let saved = try? JSONDecoder().decode(Saved.self, from: data) else { return nil }
+        return (saved.words.map { SpokenWord(t: $0.t, end: $0.end, text: $0.text) }, saved.model)
+    }
+
+    /// Write run.json and rehearsal.md, and transcript.json when there are words.
+    static func save(_ run: RunRecord, words: [SpokenWord]? = nil, model: String = "") {
+        guard let folder = url(run) else { return }
+        let enc = JSONEncoder()
+        enc.outputFormatting = [.prettyPrinted, .sortedKeys]
+        try? enc.encode(run).write(to: folder.appendingPathComponent("run.json"), options: .atomic)
+        var known = words.map { ($0, model) }
+        if let w = words {
+            let stays = Report.slices(run: run, words: w)
+            let entries = stays.flatMap { s in s.words.map { Saved.Entry(t: $0.t, end: $0.end, text: $0.text, slide: s.beforeClock ? 0 : s.position + 1) } }
+            try? enc.encode(Saved(model: model, words: entries)).write(to: transcript(folder), options: .atomic)
+        } else {
+            known = self.words(folder)
+        }
+        try? Report.markdown(run: run, words: known?.0, model: known?.1 ?? "").write(to: notes(folder), atomically: true, encoding: .utf8)
+    }
+}
+
+// MARK: - Across runs
+
+struct SlideTrend: Equatable, Identifiable {
+    var position: Int
+    var median: Double
+    var low: Double
+    var high: Double
+    var latest: Double?
+    var runs: Int
+    var budget: Double?
+    var id: Int { position }
+    var over: Double { budget.map { median - $0 } ?? 0 }
+    var spread: Double { high - low }
+}
+
+enum Trends {
+    static func median(_ values: [Double]) -> Double {
+        let v = values.sorted()
+        guard !v.isEmpty else { return 0 }
+        return v.count % 2 == 1 ? v[v.count / 2] : (v[v.count / 2 - 1] + v[v.count / 2]) / 2
+    }
+
+    /// Runs worth comparing with `run`: the same talk, counted the same way.
+    static func comparable(to run: RunRecord, in all: [RunRecord]) -> [RunRecord] {
+        all.filter { $0.talk == run.talk && $0.positionsAreSlides == run.positionsAreSlides && $0.slideSeconds.contains { $0 >= 0.5 } }
+    }
+
+    /// Per slide, how long it took across the runs (oldest first). A run only counts for
+    /// the slides it actually stayed on.
+    static func rows(_ runs: [RunRecord]) -> [SlideTrend] {
+        let n = runs.map { $0.slideSeconds.count }.max() ?? 0
+        let plan = runs.last?.planSeconds ?? []
+        return (0..<n).compactMap { i in
+            let times = runs.compactMap { i < $0.slideSeconds.count && $0.slideSeconds[i] >= 0.5 ? $0.slideSeconds[i] : nil }
+            guard let low = times.min(), let high = times.max() else { return nil }
+            let last = runs.last.flatMap { i < $0.slideSeconds.count && $0.slideSeconds[i] >= 0.5 ? $0.slideSeconds[i] : nil }
+            return SlideTrend(position: i, median: median(times), low: low, high: high, latest: last,
+                              runs: times.count, budget: i < plan.count ? plan[i] : nil)
+        }
+    }
+}

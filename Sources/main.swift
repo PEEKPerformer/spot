@@ -6,6 +6,7 @@
 //   spot present start|stop      spot rehearse start|stop
 //   spot cursor hide|show|toggle spot settings [tab]      spot demo
 //   spot buzz [length 0-10] [intensity 0-255]             spot battery | status | listen
+//   spot practice on|off         spot runs                spot transcribe [folder]
 //   spot sim <event> [dx dy]     feed a fake button event to the running app
 //   spot install | uninstall     start at login (LaunchAgent)
 
@@ -98,6 +99,38 @@ case "present", "rehearse":
 case "settings":
     tell(args.count > 1 ? (args[1] == "close" ? "settings.close" : "settings \(args[1])") : "settings")
 
+case "practice":
+    guard args.count == 2, ["on", "off"].contains(args[1]) else { fail("usage: spot practice on|off") }
+    tell("practice.\(args[1])")
+
+case "runs":
+    // Recorded practice runs, newest last, with what each folder holds.
+    let folders = ((try? FileManager.default.contentsOfDirectory(at: runsDir, includingPropertiesForKeys: nil)) ?? [])
+        .filter { $0.hasDirectoryPath }.sorted { $0.lastPathComponent < $1.lastPathComponent }
+    if folders.isEmpty { print("No recorded runs yet. Switch on practice mode: spot practice on") }
+    for f in folders {
+        let has = { (name: String) in FileManager.default.fileExists(atPath: f.appendingPathComponent(name).path) }
+        print(f.path)
+        print("    " + (has("audio.m4a") ? "audio" : "no audio") + (has("transcript.json") ? ", transcribed: rehearsal.md" : ", not transcribed"))
+    }
+
+case "transcribe":
+    // Works without the app running: everything it needs is in the run's folder.
+    let folders = ((try? FileManager.default.contentsOfDirectory(at: runsDir, includingPropertiesForKeys: nil)) ?? [])
+        .filter { $0.hasDirectoryPath }.sorted { $0.lastPathComponent < $1.lastPathComponent }
+    let target = args.count > 1 ? URL(fileURLWithPath: args[1]) : folders.last { FileManager.default.fileExists(atPath: RunFolder.audio($0).path) }
+    guard let folder = target else { fail("No recorded run to transcribe.") }
+    let settings = Store.shared.settings
+    print("Transcribing \(folder.lastPathComponent)…")
+    let began = Date()
+    switch Transcriber.transcribe(folder, model: settings.whisperModel, language: settings.whisperLanguage) {
+    case .words(let n):
+        print(String(format: "%d words in %.0f s", n, Date().timeIntervalSince(began)))
+        print(RunFolder.notes(folder).path)
+    case .failed(let why):
+        fail(why)
+    }
+
 case "demo", "quit", "where":
     tell(args[0])
 
@@ -187,6 +220,9 @@ default:
       (no command)                 run the menu-bar app
       present start|stop           rehearse start|stop
       cursor hide|show|toggle      settings [tab]      demo
+      practice on|off              record sessions for review
+      runs                         list recorded practice runs
+      transcribe [folder]          transcribe a run (the latest by default)
       buzz [length 0-10] [intensity 0-255]
       battery | status | listen
       sim <event> [dx dy]          feed a fake button event to the running app

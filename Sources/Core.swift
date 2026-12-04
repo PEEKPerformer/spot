@@ -149,6 +149,16 @@ struct Settings: Codable, Equatable {
     var hudOnSingleScreen = false
     var menuBarTimer = true
     var ownership = Ownership.presenting
+    /// Practice mode: sessions are recorded (audio and timings) for review afterwards.
+    var practice = false
+    /// The day practice mode was switched on. It switches itself off the next day, so a
+    /// real talk is never recorded because of last night's rehearsal.
+    var practiceDay = ""
+    /// Transcribe a practice run as soon as it ends, instead of on request.
+    var autoTranscribe = false
+    /// Path of the Whisper model file. Empty means the largest one found.
+    var whisperModel = ""
+    var whisperLanguage = "en"
     /// Start and stop a session by itself when Figma enters and leaves present mode.
     var autoSession = true
     var startShortcut = ""
@@ -272,6 +282,13 @@ extension Talk {
     }
 }
 
+/// A change of position during a run. `t` counts seconds from the start of the session
+/// by the wall clock, so it lines up with a recording even when the talk's clock was paused.
+struct RunEvent: Codable, Equatable {
+    var t: Double
+    var position: Int
+}
+
 struct RunRecord: Codable, Equatable, Identifiable {
     var id = UUID()
     var date = Date()
@@ -287,6 +304,16 @@ struct RunRecord: Codable, Equatable, Identifiable {
     var planSeconds: [Double] = []
     /// Positions are Figma slide numbers; otherwise they are presses of Next.
     var positionsAreSlides = false
+    /// Every change of position, and when the clock first started (-1 if it never did),
+    /// both in seconds from the start of the session.
+    var events: [RunEvent] = []
+    var clockStart = -1.0
+    var wallDuration = 0.0
+    /// A practice run: its folder (see Report.swift), and how long after the start of the
+    /// session the recording began.
+    var practice = false
+    var folder = ""
+    var audioOffset = 0.0
 }
 
 final class Store: ObservableObject {
