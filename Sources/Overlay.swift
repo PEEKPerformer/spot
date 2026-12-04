@@ -187,7 +187,15 @@ final class Overlay {
             guard self.mode.magnifies else { return }
             CATransaction.begin()
             CATransaction.setDisableActions(true)
-            if self.mode == .lens { self.lens.contents = surface } else { self.zoomed.contents = surface }
+            // The magnified view stays clear until there is a picture to put in it. Opening
+            // on an empty view shows a black screen for the moment the capture takes to start.
+            if self.mode == .lens {
+                self.lens.contents = surface
+                self.lens.opacity = 1
+            } else {
+                self.zoomed.contents = surface
+                self.zoomed.opacity = 1
+            }
             CATransaction.commit()
         }
     }
@@ -784,7 +792,7 @@ final class Overlay {
         CATransaction.setAnimationDuration(animated ? (on ? (m == .frame ? 0.2 : 0.08) : 0.25) : 0)
         trail.opacity = on && m == .laser ? 1 : 0
         ring.opacity = on && (m == .ring || m == .cross) ? 1 : 0
-        lens.opacity = on && m == .lens ? 1 : 0
+        lens.opacity = on && m == .lens && feed.latest != nil ? 1 : 0
         lensRing.opacity = on && (m == .lens || m == .frame) ? 1 : 0
         dim.opacity = on && (m == .spotlight || m == .frame || m == .line || (m == .lens && settings.lensDim)) ? 1 : 0
         dot.opacity = on && (m == .laser || m == .cross || (m == .frame && pointing)) ? 1 : 0
@@ -797,7 +805,7 @@ final class Overlay {
                 CATransaction.begin()
                 CATransaction.setDisableActions(true)
                 zoomed.contentsRect = full
-                zoomed.opacity = 1
+                zoomed.opacity = feed.latest != nil ? 1 : 0
                 CATransaction.commit()
                 CATransaction.flush()
             }
