@@ -63,6 +63,8 @@ struct Slice: Equatable {
     var words: [SpokenWord]
     /// The clock had not been started yet, so this is talk before the talk.
     var beforeClock = false
+    /// The talk was over: this is the discussion afterwards.
+    var afterTalk = false
 
     var text: String { words.map { $0.text }.joined(separator: " ") }
 }
@@ -88,6 +90,11 @@ enum Report {
         if run.clockStart > 0, let i = marks.lastIndex(where: { $0.t < audio(run.clockStart) }), !marks[i].clock {
             marks.insert((audio(run.clockStart), marks[i].position, true), at: i + 1)
         }
+        // The same for the moment the talk ended.
+        let ended = run.talkEnd > 0 ? audio(run.talkEnd) : Double.infinity
+        if ended.isFinite, let i = marks.lastIndex(where: { $0.t < ended - 0.01 }), i + 1 == marks.count || marks[i + 1].t > ended + 0.01 {
+            marks.insert((ended, marks[i].position, true), at: i + 1)
+        }
         let finish = max(audio(run.wallDuration), words.last?.end ?? 0, marks.last?.t ?? 0)
         var out: [Slice] = []
         var next = 0
@@ -99,14 +106,14 @@ enum Report {
                 next += 1
             }
             if to - m.t < 0.05 && said.isEmpty { continue }
-            out.append(Slice(position: m.position, from: m.t, to: to, words: said, beforeClock: !m.clock))
+            out.append(Slice(position: m.position, from: m.t, to: to, words: said, beforeClock: !m.clock, afterTalk: m.t >= ended - 0.01))
         }
         // Whisper's word times are good to a few tenths of a second, and people change
         // slide between sentences. So a word that opens a sentence just before a change
         // of slide belongs with the slide that follows.
         for i in out.indices.dropLast() {
             let n = out[i].words.count
-            guard n >= 2, let last = out[i].words.last, out[i].to - last.t < 0.8,
+            guard n >= 2, out[i].afterTalk == out[i + 1].afterTalk, let last = out[i].words.last, out[i].to - last.t < 0.8,
                   let stop = out[i].words[n - 2].text.last, ".?!".contains(stop),
                   !(last.text.last.map { ".?!".contains($0) } ?? false) else { continue }
             out[i + 1].words.insert(out[i].words.removeLast(), at: 0)
@@ -138,13 +145,18 @@ enum Report {
         if let a = visited.first, let b = visited.last { md += "- \(unit)s visited: \(a + 1) to \(b + 1)\n" }
 
         let stays = words.map { slices(run: run, words: $0) } ?? []
-        let spoken = stays.filter { !$0.beforeClock }
+        let spoken = stays.filter { !$0.beforeClock && !$0.afterTalk }
+        let discussion = stays.filter { $0.afterTalk }
         if let all = words {
             let n = spoken.reduce(0) { $0 + $1.words.count }
             md += "- Words: \(count(n))" + (run.duration >= 30 ? ", \(Int((Double(n) / run.duration * 60).rounded())) a minute overall" : "") + "\n"
             md += "- Fillers: \(fillers(in: spoken.flatMap { $0.words })) (um, uh, er, ah, basically, you know, sort of, kind of, I mean). Whisper leaves out many of these, so read the count as a lower bound.\n"
             md += "- Transcript: \(model.isEmpty ? "Whisper" : "Whisper, model \(model)"), \(count(all.count)) words in all. Times below are minutes:seconds into audio.m4a.\n"
             md += "- Whisper does not tell voices apart: if someone else spoke, their words are in here too.\n"
+            if run.talkEnd > 0 {
+                let n = discussion.reduce(0) { $0 + $1.words.count }
+                md += "- Feedback: \(mmss(max(0, run.wallDuration - run.talkEnd))) after the talk, \(count(n)) words. It is set out by slide at the end.\n"
+            }
         } else if run.folder.isEmpty {
             md += "- Audio: not recorded\n"
         } else {
@@ -180,7 +192,7 @@ enum Report {
         // so it is kept together as one passage.
         func brief(_ s: Slice) -> Bool { s.to - s.from < 4 && !s.beforeClock }
         var blocks: [[Slice]] = []
-        for s in stays {
+        for s in stays where !s.afterTalk {
             if brief(s), let last = blocks.last, last.allSatisfy(brief) {
                 blocks[blocks.count - 1].append(s)
             } else {
@@ -209,6 +221,59 @@ enum Report {
             }
             md += "\n### \(title) (\(detail))\n\n"
             md += (said.isEmpty ? "*Nothing said.*" : said.map { $0.text }.joined(separator: " ")) + "\n"
+        }
+        md += feedbackSection(discussion, unit: unit)
+        return md
+    }
+
+    /// One remark in the discussion, filed under the slide it was made on.
+    struct Remark: Equatable {
+        var position: Int
+        var at: Double
+        var seconds: Double
+        var text: String
+    }
+
+    /// The discussion after the talk, as remarks per slide. People page through the deck to
+    /// find the slide they mean, talking as they go, so words said during a run of quick
+    /// flips are put with the slide the flipping ends on.
+    static func remarks(_ discussion: [Slice]) -> [Remark] {
+        var out: [Remark] = []
+        var carried: [SpokenWord] = []
+        var carriedFrom: Double?
+        for s in discussion {
+            if s.to - s.from < 4 {
+                if carriedFrom == nil { carriedFrom = s.from }
+                carried += s.words
+                continue
+            }
+            let said = carried + s.words
+            if !said.isEmpty {
+                out.append(Remark(position: s.position, at: carriedFrom ?? s.from, seconds: s.to - (carriedFrom ?? s.from),
+                                  text: said.map { $0.text }.joined(separator: " ")))
+            }
+            carried = []
+            carriedFrom = nil
+        }
+        if !carried.isEmpty, let last = discussion.last {
+            out.append(Remark(position: last.position, at: carriedFrom ?? last.from, seconds: last.to - (carriedFrom ?? last.from),
+                              text: carried.map { $0.text }.joined(separator: " ")))
+        }
+        return out
+    }
+
+    private static func feedbackSection(_ discussion: [Slice], unit: String) -> String {
+        let all = remarks(discussion)
+        guard !all.isEmpty else { return "" }
+        var md = "\n## Feedback after the talk, by \(unit.lowercased())\n\n"
+        let slides = Set(all.map { $0.position }).sorted()
+        func time(_ p: Int) -> Double { all.filter { $0.position == p }.reduce(0) { $0 + $1.seconds } }
+        md += "Most discussed: " + slides.sorted { time($0) > time($1) }.prefix(6)
+            .map { "\(unit.lowercased()) \($0 + 1) (\(mmss(time($0))))" }.joined(separator: ", ") + ".\n"
+        for p in slides {
+            let here = all.filter { $0.position == p }
+            md += "\n### \(unit) \(p + 1) (\(mmss(time(p))) of discussion)\n\n"
+            for r in here { md += "- \(mmss(r.at)): \(r.text)\n" }
         }
         return md
     }
@@ -244,6 +309,8 @@ enum RunFolder {
         var words: [Entry]
         struct Entry: Codable {
             var t: Double, end: Double, text: String, slide: Int
+            /// "before" the clock started, during the "talk", or in the "feedback" after it.
+            var part: String
         }
     }
 
@@ -261,7 +328,10 @@ enum RunFolder {
         var known = words.map { ($0, model) }
         if let w = words {
             let stays = Report.slices(run: run, words: w)
-            let entries = stays.flatMap { s in s.words.map { Saved.Entry(t: $0.t, end: $0.end, text: $0.text, slide: s.beforeClock ? 0 : s.position + 1) } }
+            let entries = stays.flatMap { s in
+                s.words.map { Saved.Entry(t: $0.t, end: $0.end, text: $0.text, slide: s.position + 1,
+                                          part: s.beforeClock ? "before" : s.afterTalk ? "feedback" : "talk") }
+            }
             try? enc.encode(Saved(model: model, words: entries)).write(to: transcript(folder), options: .atomic)
         } else {
             known = self.words(folder)

@@ -131,7 +131,7 @@ case "transcribe":
         fail(why)
     }
 
-case "demo", "quit", "where", "reseat", "menu":
+case "demo", "quit", "where", "reseat", "menu", "feedback":
     tell(args[0])
 
 case "sim":
@@ -244,6 +244,7 @@ default:
       (no command)                 run the menu-bar app
       present start|stop           rehearse start|stop
       cursor hide|show|toggle      settings [tab]      demo
+      feedback                     end the talk and take feedback (again: back to the talk)
       record on|off|always         record sessions (on: for today only)
       runs                         list recorded practice runs
       transcribe [folder]          transcribe a run (the latest by default)

@@ -52,6 +52,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
     private var sessionHides = false
     private var ownMouseMonitor: Any?
     private var menuOpen = false
+    private var lastSlideChange = Date()
     /// Log every button event. On while the app is young; turn off with SPOT_QUIET=1.
     private let verbose = ProcessInfo.processInfo.environment["SPOT_QUIET"] == nil
     private var appliedNav = false
@@ -91,6 +92,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
             .sink { [unowned self] slide, total, presenting in
                 if self.verbose, self.session.active, slide != self.session.slide {
                     log("figma: " + (slide.map { "slide \($0)" + (total.map { " of \($0)" } ?? "") } ?? "no slide"))
+                }
+                if slide != self.session.slide {
+                    self.lastSlideChange = Date()
+                    if self.session.active { self.overlay.dismissZoom() }
                 }
                 self.session.setSlide(slide, total: total, presenting: presenting)
             }.store(in: &bag)
@@ -132,6 +137,14 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
             }
         }
         every(600) { [unowned self] in self.remote.readBattery() }
+        every(30) { [unowned self] in
+            // A feedback session left running after everyone has gone: no slide has changed
+            // for a quarter of an hour and Figma is not presenting.
+            guard self.session.active, self.session.feedback, !self.figma.presenting,
+                  Date().timeIntervalSince(self.lastSlideChange) > 900 else { return }
+            log("no slide change for 15 minutes after the talk: ending the session")
+            self.stopSession()
+        }
         every(20) { [unowned self] in self.guardOwnership() }
         every(3) { [unowned self] in self.checkAccess() }
 
@@ -171,6 +184,14 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
             self.refresh()
             log("menu-bar item put back")
         }
+    }
+
+    /// End the talk and start taking feedback, or go back to the talk if that was too early.
+    func toggleFeedback() {
+        guard session.active else { return }
+        if session.feedback { session.resumeTalk() } else { session.endTalk() }
+        lastSlideChange = Date()
+        refresh()
     }
 
     /// Show Spot's menu at the mouse, without going through the menu bar.
@@ -262,11 +283,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
                     self.armedHold = false
                     return
                 }
-                // With a zoom on screen, or the zoom armed on the top button, holding Next
-                // shows it and tilting changes its strength.
-                if b == .next && down && (self.overlay.zoomOn || self.overlay.currentMode.magnifies) {
+                // When the top button's style can be adjusted (zoom strength, frame size, line
+                // height), holding Next shows it and moving the remote adjusts it.
+                if b == .next && down && self.overlay.adjustable {
                     self.zoomTilt = true
-                    self.zoomTiltShowed = !self.overlay.zoomOn
+                    self.zoomTiltShowed = !self.overlay.showing
                     if self.zoomTiltShowed { self.overlay.pointerDown() }
                     return
                 }
@@ -285,7 +306,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
             }
             guard !self.armedHold else { return }
             if self.zoomTilt {
-                self.overlay.nudgeZoom(dy)
+                self.overlay.adjust(dx, dy)
                 return
             }
             switch b == .next ? self.store.settings.holdNext : self.store.settings.holdBack {
@@ -296,6 +317,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
         }
         remote.onDouble = { [unowned self] in
             if self.verbose { log("pointer double-click") }
+            // A frame left open is closed by a double-click, before anything else it does.
+            if self.overlay.dismissSticky() { return }
             switch self.store.settings.doubleClick {
             case .none: break
             case .cyclePointer: self.overlay.cycleMode()
@@ -316,6 +339,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
         case .toggleCursor: if down { toggleCursor("remote") }
         case .volume: if down { tilt = 0 }
         case .clock: if down { session.toggleClock() }
+        case .endTalk: if down { toggleFeedback() }
         case .pinZoom: if down { overlay.togglePin(.lens) }
         case .pinFull: if down { overlay.togglePin(.zoom) }
         case .cyclePointer: if down { overlay.cycleMode() }
@@ -558,6 +582,12 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
             // Figma's page reloads on the way into present mode, so wait before believing it has left.
             let work = DispatchWorkItem { [weak self] in
                 guard let self = self, !self.figma.presenting, self.session.active, self.autoStarted else { return }
+                // After the talk people leave present mode to click around the deck. The
+                // session, and the recording, carry on until it is stopped or goes quiet.
+                if self.session.feedback {
+                    log("Figma left present mode during feedback: the session stays on")
+                    return
+                }
                 log("Figma left present mode: ending the session")
                 self.stopSession()
             }
@@ -699,7 +729,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
         case .idle: name = cursor.hidden ? "cursorarrow.slash" : "cursorarrow.rays"
         }
         var text = ""
-        if session.active && store.settings.menuBarTimer {
+        if session.feedback {
+            text = "Q " + mmss(session.feedbackElapsed)
+        } else if session.active && store.settings.menuBarTimer {
             if let left = session.remaining {
                 text = left >= 0 ? mmss(left) : "+" + mmss(left)
             } else {
@@ -757,6 +789,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
             _ = add(session.active ? "Stop Presenting (\(mmss(session.elapsed)))" : "Start Presenting",
                     #selector(menuPresent), "p", [.control, .option])
             if !session.active { _ = add("Rehearse", #selector(menuRehearse)) }
+            if session.active {
+                _ = add(session.feedback ? "Back to the Talk" : "End Talk, Start Feedback", #selector(menuFeedback), "e", [.control, .option])
+            }
         }
         if session.active, let line = Optional(session.paceText), !line.isEmpty {
             menu.addItem(withTitle: line, action: nil, keyEquivalent: "")
@@ -817,6 +852,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
     @objc private func menuStop() { stopSession() }
     @objc private func menuCursor() { toggleCursor("menu") }
     @objc private func menuSettings() { openSettings() }
+    @objc private func menuFeedback() { toggleFeedback() }
     @objc private func menuPractice() { store.settings.practice.toggle() }
     @objc private func menuReview() { openSettings(tab: SettingsTab.review.rawValue) }
     @objc private func menuTalk(_ sender: NSMenuItem) { store.settings.selectedTalk = sender.representedObject as? UUID }
@@ -835,7 +871,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
 
     func openSettings(tab: Int = 0) {
         if settingsWindow == nil {
-            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 720, height: 660),
+            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 720, height: 760),
                              styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
             w.title = "Spot"
             w.isReleasedWhenClosed = false
@@ -867,6 +903,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
         case "settings": openSettings(tab: parts.count > 1 ? Int(parts[1]) ?? 0 : 0)
         case "settings.close": settingsWindow?.orderOut(nil)
         case "demo": demoPointer()
+        case "feedback": toggleFeedback()
         case "reseat": reseatItem()
         case "menu": popUpMenu()
         case "practice.on": store.settings.practice = true
@@ -896,13 +933,15 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
             case 1: me.toggleCursor("hotkey")
             case 2: me.menuPresent()
             case 3: me.openSettings()
+            case 5: me.toggleFeedback()
             default: DispatchQueue.main.async { me.popUpMenu() }
             }
             return noErr
         }, 1, &spec, Unmanaged.passUnretained(self).toOpaque(), nil)
         // C: cursor. P: present. S: settings. M: the menu itself, under the mouse, for when
         // the menu-bar icon is out of sight.
-        for (n, code) in [(UInt32(1), kVK_ANSI_C), (UInt32(2), kVK_ANSI_P), (UInt32(3), kVK_ANSI_S), (UInt32(4), kVK_ANSI_M)] {
+        for (n, code) in [(UInt32(1), kVK_ANSI_C), (UInt32(2), kVK_ANSI_P), (UInt32(3), kVK_ANSI_S), (UInt32(4), kVK_ANSI_M),
+                          (UInt32(5), kVK_ANSI_E)] {
             var ref: EventHotKeyRef?
             let st = RegisterEventHotKey(UInt32(code), UInt32(controlKey | optionKey),
                                          EventHotKeyID(signature: 0x53504F54, id: n), GetApplicationEventTarget(), 0, &ref)

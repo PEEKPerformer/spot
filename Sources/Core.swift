@@ -32,7 +32,7 @@ protocol Choice: CaseIterable, Identifiable, Hashable, Codable, RawRepresentable
 extension Choice { var id: String { rawValue } }
 
 enum PointerMode: String, Choice {
-    case laser, spotlight, ring, lens, zoom
+    case laser, spotlight, ring, lens, zoom, frame, line, cross
     var title: String {
         switch self {
         case .laser: return "Laser"
@@ -40,14 +40,30 @@ enum PointerMode: String, Choice {
         case .ring: return "Ring"
         case .lens: return "Zoom lens"
         case .zoom: return "Full zoom"
+        case .frame: return "Frame"
+        case .line: return "Line"
+        case .cross: return "Crosshair"
         }
     }
+    /// Stays on screen after the button is released, until the slide changes.
+    var sticks: Bool { self == .frame }
     /// Styles that magnify a live copy of the screen, and so need screen capture.
     var magnifies: Bool { self == .lens || self == .zoom }
 }
 
+enum FrameCover: String, Choice {
+    case white, black, dim
+    var title: String {
+        switch self {
+        case .white: return "White"
+        case .black: return "Black"
+        case .dim: return "Dimmed"
+        }
+    }
+}
+
 enum HoldAction: String, Choice {
-    case none, draw, blackout, toggleCursor, volume, clock, pinZoom, pinFull, cyclePointer
+    case none, draw, blackout, toggleCursor, volume, clock, endTalk, pinZoom, pinFull, cyclePointer
     var title: String {
         switch self {
         case .none: return "Do nothing"
@@ -59,6 +75,7 @@ enum HoldAction: String, Choice {
         case .toggleCursor: return "Show or hide the cursor"
         case .volume: return "Volume (hold and tilt)"
         case .clock: return "Pause or resume the clock"
+        case .endTalk: return "End the talk, start feedback"
         }
     }
 }
@@ -131,6 +148,12 @@ struct Settings: Codable, Equatable {
     var lensDim = false
     /// Seconds a zoom stays up after the button is released.
     var zoomLinger = 0.0
+    /// The frame style: a box that stays open on part of the slide while the rest is covered.
+    var frameWidth = 620.0
+    var frameHeight = 340.0
+    var frameCover = FrameCover.white
+    /// The line style: the height of the band left clear.
+    var lineHeight = 56.0
 
     var holdNext = HoldAction.draw
     var holdBack = HoldAction.blackout
@@ -310,6 +333,9 @@ struct RunRecord: Codable, Equatable, Identifiable {
     /// both in seconds from the start of the session.
     var events: [RunEvent] = []
     var clockStart = -1.0
+    /// When the talk ended and the discussion began, in seconds from the start of the
+    /// session (-1 if the session simply stopped).
+    var talkEnd = -1.0
     var wallDuration = 0.0
     /// A practice run: its folder (see Report.swift), and how long after the start of the
     /// session the recording began.

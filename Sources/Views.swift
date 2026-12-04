@@ -63,7 +63,7 @@ struct HUDView: View {
                     Text(left >= 0 ? mmss(left) : "+" + mmss(left))
                         .font(.system(size: 20, weight: .medium, design: .rounded).monospacedDigit())
                         .foregroundColor(timeColor)
-                    Text(left >= 0 ? "left" : "over").font(.caption).foregroundColor(.secondary)
+                    Text(session.feedback ? (left >= 0 ? "unused" : "over") : (left >= 0 ? "left" : "over")).font(.caption).foregroundColor(.secondary)
                 }
             }
         }
@@ -96,7 +96,9 @@ struct HUDView: View {
                     Text(session.positionText).foregroundColor(.secondary)
                 }
                 Spacer()
-                if session.mode == .rehearsing {
+                if session.feedback {
+                    Label("Feedback \(mmss(session.feedbackElapsed))", systemImage: "bubble.left.and.bubble.right.fill").foregroundColor(.cyan)
+                } else if session.mode == .rehearsing {
                     Label("Rehearsing", systemImage: "record.circle").foregroundColor(.red)
                 }
             }
@@ -213,7 +215,7 @@ struct SettingsView: View {
                 .tabItem { Text("Setup") }.tag(SettingsTab.setup.rawValue)
         }
         .padding(16)
-        .frame(width: 720, height: 660)
+        .frame(width: 720, height: 760)
     }
 }
 
@@ -780,16 +782,18 @@ struct PointerTab: View {
         Form {
             Picker("Style", selection: $store.settings.pointerMode) {
                 ForEach(PointerMode.allCases) { Text($0.title).tag($0) }
-            }.pickerStyle(.segmented)
-            HStack(spacing: 12) {
-                ForEach(PointerMode.allCases) { m in
-                    Toggle(m.title, isOn: Binding(
-                        get: { store.settings.cycle.contains(m) },
-                        set: { on in
-                            var c = store.settings.cycle.filter { $0 != m }
-                            if on { c.append(m) }
-                            store.settings.cycle = PointerMode.allCases.filter { c.contains($0) }
-                        }))
+            }.frame(maxWidth: 300)
+            ForEach([Array(PointerMode.allCases.prefix(4)), Array(PointerMode.allCases.dropFirst(4))], id: \.self) { row in
+                HStack(spacing: 12) {
+                    ForEach(row) { m in
+                        Toggle(m.title, isOn: Binding(
+                            get: { store.settings.cycle.contains(m) },
+                            set: { on in
+                                var c = store.settings.cycle.filter { $0 != m }
+                                if on { c.append(m) }
+                                store.settings.cycle = PointerMode.allCases.filter { c.contains($0) }
+                            }))
+                    }
                 }
             }
             Note("Ticked styles are the ones \"Switch pointer style\" steps through.")
@@ -806,6 +810,15 @@ struct PointerTab: View {
             }
             Toggle("Darken everything outside the lens", isOn: $store.settings.lensDim)
             Note("Zoom shows live video of the screen. While the zoom is the top button's style, hold Next and tilt up or down to zoom in or out.")
+            Divider().padding(.vertical, 4)
+            HStack {
+                Picker("Frame covers the rest in", selection: $store.settings.frameCover) {
+                    ForEach(FrameCover.allCases) { Text($0.title).tag($0) }
+                }.frame(maxWidth: 300)
+            }
+            Slider(value: $store.settings.frameWidth, in: 120...1600) { Text("Frame width") }
+            Slider(value: $store.settings.frameHeight, in: 80...1000) { Text("Frame height") }
+            Note("Experimental. Frame opens a box on part of the slide and covers the rest, to walk through a busy slide piece by piece. It stays open when you let go; hold the top button to move it, hold Next and move the remote to resize it, double-click or change slide to close it. Line leaves one band clear and Crosshair draws two lines through the pointer; both show only while held.")
             Divider().padding(.vertical, 4)
             Slider(value: $store.settings.pointerSpeed, in: 0.3...3) { Text("Speed") }
             Slider(value: $store.settings.steadiness, in: 0...0.95) { Text("Steadiness") }

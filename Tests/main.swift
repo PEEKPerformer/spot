@@ -329,6 +329,64 @@ do {
     check(md.contains("### Slide 1 (0:00 to 0:10)") && md.contains("### Slide 5 (0:13 to 0:30)"), "and the slides either side keep their own headings")
 }
 
+// MARK: feedback after the talk
+
+do {
+    let r = Rig(evenTalk(slides: 3, minutes: 3, nudge: 15, cues: [1]))
+    r.session.setSlide(1, total: 9, presenting: true)
+    r.at(60); r.session.setSlide(2, total: 9, presenting: true)
+    r.at(120); r.session.setSlide(3, total: 9, presenting: true)
+    check(!r.session.feedback, "reaching the last slide of the talk does not end it")
+    r.at(170)
+    _ = r.take()
+    r.session.setSlide(2, total: 9, presenting: true)       // someone asks to go back
+    check(r.session.feedback && !r.session.running, "leaving the last slide ends the talk")
+    check(r.take() == [short], "with two short buzzes")
+    r.at(400); r.session.setSlide(7, total: 9, presenting: true)
+    r.at(500)
+    check(near(r.session.elapsed, 170) && r.take().isEmpty && r.session.pace == nil, "the talk clock is frozen and nothing buzzes during feedback")
+    check(near(r.session.feedbackElapsed, 330), "the feedback has its own clock")
+    let run = r.session.stop()
+    check(near(run.duration, 170) && near(run.talkEnd, 170) && near(run.wallDuration, 500), "the run keeps the talk length and when the feedback began")
+    check(run.slideSeconds.count == 3 && near(run.slideSeconds[2], 50) && near(run.slideSeconds[1], 60), "time per slide counts the talk only")
+    check(run.events.map { $0.position } == [0, 1, 2, 1, 6], "slide changes during feedback are still on the timeline")
+}
+
+do {
+    let r = Rig(evenTalk(slides: 3, minutes: 3))
+    r.session.setSlide(1, total: 9, presenting: true)
+    r.at(50); r.session.setSlide(5, total: 9, presenting: true)     // straight to a backup slide
+    check(r.session.feedback, "going past the last slide of the talk ends it too")
+    r.at(80); r.session.resumeTalk()
+    r.at(100)
+    check(!r.session.feedback && r.session.running && near(r.session.elapsed, 70), "an early end can be undone, and the gap is not counted")
+    let none = Rig(nil)
+    none.at(30); none.session.endTalk()
+    check(none.session.feedback, "the talk can be ended by hand when there is no plan")
+}
+
+do {
+    var run = RunRecord()
+    run.positionsAreSlides = true
+    run.events = [RunEvent(t: 0, position: 0), RunEvent(t: 30, position: 1), RunEvent(t: 70, position: 5),
+                  RunEvent(t: 71, position: 4), RunEvent(t: 72, position: 0), RunEvent(t: 90, position: 1)]
+    run.clockStart = 0
+    run.talkEnd = 50
+    run.wallDuration = 120
+    run.duration = 50
+    run.slideSeconds = [30, 20]
+    let words = [word(5, "Intro."), word(35, "Method."), word(55, "Any"), word(56, "questions?"), word(70.2, "Go"), word(71.2, "back"),
+                 word(73, "to"), word(74, "one."), word(80, "Bigger"), word(81, "font."), word(95, "Cut"), word(96, "this.")]
+    let stays = Report.slices(run: run, words: words)
+    check(stays.filter { $0.afterTalk }.first?.text == "Any questions?" && stays.filter { !$0.afterTalk }.last?.text == "Method.", "the slide that was up when the talk ended is split there")
+    let md = Report.markdown(run: run, words: words)
+    check(md.contains("## Feedback after the talk, by slide"), "the notes have a feedback section")
+    check(md.contains("### Slide 1 (0:20 of discussion)\n\n- 1:10: Go back to one. Bigger font."), "words said while paging back go with the slide the paging ends on")
+    check(md.contains("### Slide 2 (0:50 of discussion)\n\n- 0:50: Any questions?\n- 1:30: Cut this."), "remarks on the same slide are listed together, each with its time")
+    check(md.contains("| 2 | 0:20 | 1 |") || md.contains("| 2 | 0:20 |"), "the per-slide table counts the talk only")
+    check(!md.components(separatedBy: "## Feedback")[0].contains("Bigger font"), "feedback is kept out of the talk's own transcript")
+}
+
 // MARK: across runs
 
 do {

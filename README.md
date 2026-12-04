@@ -12,13 +12,17 @@ and draws its own pointer, zoom and ink over the slides.
   you fall behind, and again at the minutes-left marks you choose.
 - **Automatic sessions.** Presenting a deck in Figma starts a session. Leaving present mode
   ends it. A talk linked to a deck is picked when you present that deck.
+- **Feedback.** When the talk ends, its clock stops and the session carries on through the
+  discussion. The notes then give the feedback slide by slide.
 - **Review.** After a run, the Review tab shows the time spent on each slide against its
   budget. Across runs of the same talk it shows which slides are long every time and which
   vary most.
 - **Recording.** Records what is said during a session. Whisper, running on the Mac, turns
   the recording into a file that gives what was said on each slide.
 - **Pointer.** Hold the top button for a laser dot, spotlight, ring, zoom lens or full-screen
-  zoom. The pointer is drawn in an overlay, so the system cursor never moves.
+  zoom. The pointer is drawn in an overlay, so the system cursor never moves. Three more
+  styles are experimental: a frame that opens a box on part of the slide and covers the rest,
+  a line that leaves one band clear, and a crosshair.
 - **Zoom.** Double-click the top button to swap the pointer for the zoom lens, then hold the
   button to zoom. Hold Next and tilt to change the zoom strength. The zoom shows live video
   of the screen.
@@ -88,6 +92,7 @@ On the remote, during a session:
 | Hold Next and tilt, with the zoom selected | Zoom in or out |
 | Hold Next and move, with the pointer selected | Draw |
 | Hold Back | Blackout on or off |
+| Leave the last slide of the talk, or Ctrl+Option+E | End the talk and start feedback |
 
 The same binary is a command line for the running app:
 
@@ -133,6 +138,17 @@ brew install whisper-cpp
 ```
 
 Spot knows the second each slide changed, so a word's time says which slide it was spoken on.
+
+### Feedback after the talk
+
+The talk ends when you leave its last slide, in either direction, or when you press
+Ctrl+Option+E (press it again if that was too early). From then on nothing buzzes, the talk's
+clock is frozen, and slide changes are still noted. The session also survives leaving Figma's
+present mode, and ends by itself after 15 minutes without a slide change.
+
+`rehearsal.md` then has a section "Feedback after the talk, by slide": every remark filed
+under the slide that was up, with its time in the recording. Words said while paging to a
+slide go with the slide the paging stops on.
 Whisper's word times are good to a few tenths of a second, and it leaves out many "um"s.
 
 ## How it shares the remote with Logi Options+

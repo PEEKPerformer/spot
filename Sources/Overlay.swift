@@ -148,6 +148,9 @@ final class Overlay {
     private var modeBeforePin: PointerMode?
     /// Zoom strength set from the remote this session; the saved setting when nil.
     private var zoomBoost: Double?
+    /// Frame size and line height set from the remote this session.
+    private var frameSize: CGSize?
+    private var lineBoost: CGFloat?
     private var zoomLevel: CGFloat { CGFloat(max(zoomBoost ?? settings.zoomFactor, 1)) }
     private var linger: DispatchWorkItem?
     private var history: [(CGPoint, CFTimeInterval)] = []
@@ -271,7 +274,12 @@ final class Overlay {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         dim.fillRule = .evenOdd
-        dim.fillColor = NSColor.black.withAlphaComponent(CGFloat(settings.dimOpacity)).cgColor
+        let shade = NSColor.black.withAlphaComponent(CGFloat(settings.dimOpacity))
+        switch (mode, settings.frameCover) {
+        case (.frame, .white): dim.fillColor = NSColor.white.cgColor
+        case (.frame, .black): dim.fillColor = NSColor.black.cgColor
+        default: dim.fillColor = shade.cgColor
+        }
         dot.bounds = CGRect(x: 0, y: 0, width: d, height: d)
         dot.cornerRadius = d / 2
         dot.backgroundColor = color.blended(withFraction: 0.35, of: .white)?.cgColor ?? color.cgColor
@@ -286,9 +294,9 @@ final class Overlay {
         trail.lineWidth = d * 0.55
         trail.lineCap = .round
         trail.lineJoin = .round
-        ring.fillColor = color.withAlphaComponent(0.12).cgColor
+        ring.fillColor = mode == .cross ? nil : color.withAlphaComponent(0.12).cgColor
         ring.strokeColor = color.cgColor
-        ring.lineWidth = max(3, d * 0.3)
+        ring.lineWidth = mode == .cross ? 2 : max(3, d * 0.3)
         ring.shadowColor = color.cgColor
         ring.shadowOpacity = 0.8
         ring.shadowRadius = 6
@@ -300,10 +308,11 @@ final class Overlay {
         lens.backgroundColor = NSColor.black.cgColor
         lens.magnificationFilter = .linear
         lensRing.fillColor = nil
-        lensRing.strokeColor = NSColor.white.withAlphaComponent(0.92).cgColor
-        lensRing.lineWidth = 3
+        // Round the lens: a white rim with a shadow. Round the frame: a hairline.
+        lensRing.strokeColor = mode == .frame ? NSColor.gray.withAlphaComponent(0.5).cgColor : NSColor.white.withAlphaComponent(0.92).cgColor
+        lensRing.lineWidth = mode == .frame ? 1 : 3
         lensRing.shadowColor = NSColor.black.cgColor
-        lensRing.shadowOpacity = 0.6
+        lensRing.shadowOpacity = mode == .frame ? 0 : 0.6
         lensRing.shadowRadius = 14
         lensRing.shadowOffset = .zero
         zoomed.contentsGravity = .resize
@@ -365,7 +374,7 @@ final class Overlay {
         trailTimer = nil
         trail.path = nil
         if sync { syncCursor() }
-        if pinned { return }
+        if pinned || mode.sticks { return }
         // A zoom can stay up for a moment after the button is released.
         if mode.magnifies && settings.zoomLinger > 0 {
             let work = DispatchWorkItem { [weak self] in self?.show(false) }
@@ -457,9 +466,47 @@ final class Overlay {
         linger?.cancel()
         if pinned {
             unpin()
-        } else if visible && !pointing && mode.magnifies {
+        } else if visible && !pointing && (mode.magnifies || mode.sticks) {
             show(false)
         }
+    }
+
+    /// Something is on screen right now.
+    var showing: Bool { visible }
+    /// Holding Next and moving changes this style: zoom strength, frame size, line height.
+    var adjustable: Bool { mode.magnifies || mode == .frame || mode == .line }
+
+    func adjust(_ dx: Int, _ dy: Int) {
+        guard visible else { return }
+        switch mode {
+        case .lens, .zoom:
+            nudgeZoom(dy)
+        case .frame:
+            // Right and left for width, up and down for height.
+            var s = frameSize ?? CGSize(width: settings.frameWidth, height: settings.frameHeight)
+            s.width = min(max(s.width + CGFloat(dx) * 1.2, 80), root.bounds.width)
+            s.height = min(max(s.height - CGFloat(dy) * 1.2, 60), root.bounds.height)
+            frameSize = s
+            place()
+        case .line:
+            lineBoost = min(max((lineBoost ?? CGFloat(settings.lineHeight)) - CGFloat(dy) * 0.6, 16), root.bounds.height / 2)
+            place()
+        default:
+            break
+        }
+    }
+
+    /// Close a frame that was left open. False when there was none.
+    func dismissSticky() -> Bool {
+        guard visible, mode.sticks else { return false }
+        linger?.cancel()
+        show(false)
+        return true
+    }
+
+    private func frameRect() -> CGRect {
+        let s = frameSize ?? CGSize(width: settings.frameWidth, height: settings.frameHeight)
+        return CGRect(x: position.x - s.width / 2, y: position.y - s.height / 2, width: s.width, height: s.height)
     }
 
     /// Raw motion from the remote. Positive dy is downward, like a mouse.
@@ -543,6 +590,26 @@ final class Overlay {
             ring.path = CGPath(ellipseIn: CGRect(x: position.x - r, y: position.y - r, width: 2 * r, height: 2 * r), transform: nil)
         case .spotlight:
             dim.path = hole(CGFloat(settings.spotlightRadius))
+        case .frame:
+            let r = frameRect()
+            let p = CGMutablePath()
+            p.addRect(root.bounds)
+            p.addRoundedRect(in: r, cornerWidth: min(10, r.width / 2), cornerHeight: min(10, r.height / 2))
+            dim.path = p
+            lensRing.path = CGPath(roundedRect: r, cornerWidth: min(10, r.width / 2), cornerHeight: min(10, r.height / 2), transform: nil)
+        case .line:
+            let h = lineBoost ?? CGFloat(settings.lineHeight)
+            let p = CGMutablePath()
+            p.addRect(root.bounds)
+            p.addRect(CGRect(x: 0, y: position.y - h / 2, width: size.width, height: h))
+            dim.path = p
+        case .cross:
+            let p = CGMutablePath()
+            p.move(to: CGPoint(x: 0, y: position.y))
+            p.addLine(to: CGPoint(x: size.width, y: position.y))
+            p.move(to: CGPoint(x: position.x, y: 0))
+            p.addLine(to: CGPoint(x: position.x, y: size.height))
+            ring.path = p
         case .lens:
             let glass = CGFloat(settings.lensSize)
             let z = zoomLevel
@@ -593,13 +660,13 @@ final class Overlay {
             }
         }
         CATransaction.begin()
-        CATransaction.setAnimationDuration(animated ? (on ? 0.08 : 0.25) : 0)
+        CATransaction.setAnimationDuration(animated ? (on ? (m == .frame ? 0.2 : 0.08) : 0.25) : 0)
         trail.opacity = on && m == .laser ? 1 : 0
-        ring.opacity = on && m == .ring ? 1 : 0
+        ring.opacity = on && (m == .ring || m == .cross) ? 1 : 0
         lens.opacity = on && m == .lens ? 1 : 0
-        lensRing.opacity = on && m == .lens ? 1 : 0
-        dim.opacity = on && (m == .spotlight || (m == .lens && settings.lensDim)) ? 1 : 0
-        dot.opacity = on && (m == .laser || m == .zoom) ? 1 : 0
+        lensRing.opacity = on && (m == .lens || m == .frame) ? 1 : 0
+        dim.opacity = on && (m == .spotlight || m == .frame || m == .line || (m == .lens && settings.lensDim)) ? 1 : 0
+        dot.opacity = on && (m == .laser || m == .zoom || m == .cross) ? 1 : 0
         if m != .zoom { zoomed.opacity = 0 }
         CATransaction.commit()
         if m == .zoom {
@@ -715,6 +782,8 @@ final class Overlay {
         pinned = false
         modeBeforePin = nil
         zoomBoost = nil
+        frameSize = nil
+        lineBoost = nil
         pointerUp()
         if visible { show(false, animated: false) }
         if stroke != nil { inkUp() }

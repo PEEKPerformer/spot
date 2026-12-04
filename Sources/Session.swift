@@ -42,6 +42,13 @@ final class Session: ObservableObject {
     private var events: [RunEvent] = []
     private var clockStart = -1.0
     private var inPresentMode = false
+    /// The talk is over and the room is discussing it: the clock is frozen, nothing buzzes,
+    /// and slide changes are still noted so the recording can be cut by slide.
+    @Published private(set) var feedback = false
+    /// Seconds since the talk ended.
+    @Published private(set) var feedbackElapsed = 0.0
+    private var talkEnd = -1.0
+    private var reachedLast = false
     /// Set by the app while the microphone is recording this session.
     @Published var recording = false
     private var banked = 0.0            // time accumulated before the last pause
@@ -117,6 +124,7 @@ final class Session: ObservableObject {
         advances = []; arrivals = [:]; dwell = [:]; accounted = 0
         firedCues = []; timeUpFired = false; nudgeLevel = 0
         began = now(); events = []; clockStart = -1; recording = false
+        feedback = false; feedbackElapsed = 0; talkEnd = -1; reachedLast = false
         running = false
         warnings = []
         notice = armed ? Session.armedNotice : ""
@@ -140,6 +148,7 @@ final class Session: ObservableObject {
         mark()
         record.events = events
         record.clockStart = clockStart
+        record.talkEnd = talkEnd
         record.wallDuration = wall
         // With slide numbers the rehearsal is stored per slide: entry k is when slide k + 2
         // was first reached, which is when slide k + 1 was left.
@@ -171,11 +180,12 @@ final class Session: ObservableObject {
         notice = ""
         warnings = []
         recording = false
+        feedback = false
         return record
     }
 
     func startClock() {
-        guard active, !running else { return }
+        guard active, !running, !feedback else { return }
         resumed = now()
         running = true
         notice = ""
@@ -185,7 +195,7 @@ final class Session: ObservableObject {
     }
 
     func toggleClock() {
-        guard active else { return }
+        guard active, !feedback else { return }
         if running {
             sync()
             banked = elapsed
@@ -198,10 +208,43 @@ final class Session: ObservableObject {
         }
     }
 
+    /// The talk is over. Freeze its clock and keep the session going for the discussion.
+    func endTalk() {
+        guard active, !feedback, elapsed > 0 || running else { return }
+        sync()
+        banked = elapsed
+        resumed = nil
+        running = false
+        feedback = true
+        talkEnd = wall
+        pace = nil
+        notice = ""
+        onBuzz?(.double)
+        log("talk ended at \(mmss(elapsed)); taking feedback")
+    }
+
+    /// Undo `endTalk`, for when it was set off too early. The gap is not counted.
+    func resumeTalk() {
+        guard active, feedback else { return }
+        feedback = false
+        talkEnd = -1
+        reachedLast = false
+        resumed = now()
+        running = true
+        onBuzz?(.tick)
+        log("talk resumed at \(mmss(elapsed))")
+        settle()
+    }
+
     // MARK: position
 
     func advance() {
         guard active else { return }
+        if feedback {
+            step += 1
+            mark()
+            return
+        }
         // First press while armed. It starts the clock, and counts as a step because the
         // slide app has just moved on too.
         if armed { startClock() }
@@ -214,6 +257,11 @@ final class Session: ObservableObject {
 
     func retreat() {
         guard active, step > 0 else { return }
+        if feedback {
+            step -= 1
+            mark()
+            return
+        }
         sync()
         step -= 1
         if !advances.isEmpty { advances.removeLast() }
@@ -235,6 +283,16 @@ final class Session: ObservableObject {
         guard active else { return }
         if begins { startClock() }
         if let n = n, running, arrivals[n] == nil { arrivals[n] = elapsed }
+        // Leaving the last slide of the talk, in either direction, is the end of the talk:
+        // on to a questions or backup slide, or back to something the room asked about.
+        if running, !feedback, let p = plan, p.bySlide {
+            if position >= p.count || (reachedLast && position != p.count - 1) {
+                mark()
+                endTalk()
+                return
+            }
+            if position == p.count - 1 { reachedLast = true }
+        }
         mark()
         settle()
     }
@@ -262,6 +320,10 @@ final class Session: ObservableObject {
     /// Called five times a second by the timer; the tests call it directly.
     func tick() {
         guard active else { return }
+        if feedback {
+            feedbackElapsed = wall - talkEnd
+            return
+        }
         sync()
         guard running else { return }
         updatePace()
@@ -270,7 +332,7 @@ final class Session: ObservableObject {
     }
 
     private func updatePace() {
-        guard mode == .presenting, let p = plan else {
+        guard mode == .presenting, !feedback, let p = plan else {
             pace = nil
             return
         }
