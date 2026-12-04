@@ -26,12 +26,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
     private var cursorBefore = false
     private var awake: IOPMAssertionID = 0
     private var lastToggle = Date.distantPast
-    private var armedHold = false
     private var taking = false
     private var askedForAccessibility = false
-    /// Next is held with a zoom on screen: tilting changes the zoom strength.
-    private var zoomTilt = false
-    private var zoomTiltShowed = false
     /// The running session was started by Figma entering present mode.
     private var autoStarted = false
     private var autoStop: DispatchWorkItem?
@@ -76,6 +72,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
         expirePractice()
         overlay.apply(store.settings)
         remote.strength = UInt8(store.settings.buzzStrength)
+        remote.softStrength = UInt8(min(max(store.settings.tapStrength, 20), 255))
         session.onBuzz = { [unowned self] in self.remote.buzz($0) }
         wireRemote()
 
@@ -90,14 +87,14 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
 
         figma.$slide.combineLatest(figma.$total, figma.$presenting).receive(on: DispatchQueue.main)
             .sink { [unowned self] slide, total, presenting in
-                if self.verbose, self.session.active, slide != self.session.slide {
+                if self.verbose, self.session.active, !self.jumping, slide != self.session.slide {
                     log("figma: " + (slide.map { "slide \($0)" + (total.map { " of \($0)" } ?? "") } ?? "no slide"))
                 }
                 if slide != self.session.slide {
                     self.lastSlideChange = Date()
                     if self.session.active { self.overlay.dismissZoom() }
                 }
-                self.session.setSlide(slide, total: total, presenting: presenting)
+                if !self.jumping { self.session.setSlide(slide, total: total, presenting: presenting) }
             }.store(in: &bag)
         figma.$presenting.removeDuplicates().receive(on: DispatchQueue.main)
             .sink { [unowned self] on in self.figmaPresenting(on) }.store(in: &bag)
@@ -269,50 +266,19 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
         }
         remote.onHold = { [unowned self] b, down in
             if self.verbose { log("\(b.rawValue) hold \(down ? "down" : "up")") }
-            switch b {
-            case .pointer:
+            if b == .pointer {
                 if down { self.overlay.pointerDown() } else { self.overlay.pointerUp() }
-            case .next, .back:
-                // While armed, holding Next starts the clock without moving the slides.
-                if b == .next && down && self.session.active && !self.session.running && self.session.elapsed == 0 {
-                    self.armedHold = true
-                    self.session.startClock()
-                    return
-                }
-                if b == .next && !down && self.armedHold {
-                    self.armedHold = false
-                    return
-                }
-                // When the top button's style can be adjusted (zoom strength, frame size, line
-                // height), holding Next shows it and moving the remote adjusts it.
-                if b == .next && down && self.overlay.adjustable {
-                    self.zoomTilt = true
-                    self.zoomTiltShowed = !self.overlay.showing
-                    if self.zoomTiltShowed { self.overlay.pointerDown() }
-                    return
-                }
-                if b == .next && !down && self.zoomTilt {
-                    self.zoomTilt = false
-                    if self.zoomTiltShowed { self.overlay.pointerUp(sync: false) }
-                    return
-                }
-                self.perform(b == .next ? self.store.settings.holdNext : self.store.settings.holdBack, down)
+            } else if down {
+                self.holdBegan(b)
+            } else {
+                self.holdEnded(b)
             }
         }
         remote.onMotion = { [unowned self] b, dx, dy in
             if b == .pointer {
                 self.overlay.move(dx, dy)
-                return
-            }
-            guard !self.armedHold else { return }
-            if self.zoomTilt {
-                self.overlay.adjust(dx, dy)
-                return
-            }
-            switch b == .next ? self.store.settings.holdNext : self.store.settings.holdBack {
-            case .draw: self.overlay.move(dx, dy)
-            case .volume: self.tiltVolume(dy)
-            default: break
+            } else {
+                self.holdMoved(dx, dy)
             }
         }
         remote.onDouble = { [unowned self] in
@@ -331,13 +297,228 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
         }
     }
 
+    // MARK: holding Next or Back
+
+    /// One hold of Next or Back, from press to release.
+    private struct Hold {
+        enum Kind {
+            case startClock         // armed: the hold starts the clock
+            case adjust             // changes the pointer style: zoom strength, frame size
+            case motion             // an action that works by moving the remote
+            case instant            // an action that fires on the press
+        }
+        var button: RemoteButton
+        var kind: Kind
+        var action = HoldAction.none
+        var began = Date()
+        var dx = 0, dy = 0
+        /// The motion action is under way (the remote has moved far enough).
+        var started = false
+        var showedPointer = false
+    }
+    private var hold: Hold?
+
+    private func holdBegan(_ b: RemoteButton) {
+        let action = b == .next ? store.settings.holdNext : store.settings.holdBack
+        // While armed, holding Next starts the clock without moving the slides.
+        if b == .next && session.armed {
+            hold = Hold(button: b, kind: .startClock)
+            session.startClock()
+        } else if b == .next && overlay.adjustable {
+            // When the top button's style can be adjusted (zoom strength, frame size, line
+            // height), holding Next shows it and moving the remote adjusts it.
+            var h = Hold(button: b, kind: .adjust)
+            h.showedPointer = !overlay.showing
+            if h.showedPointer { overlay.pointerDown() }
+            hold = h
+        } else if action.needsMotion {
+            // Wait to see whether the remote moves. If it does not, this is a "still" hold.
+            hold = Hold(button: b, kind: .motion, action: action)
+        } else {
+            hold = Hold(button: b, kind: .instant, action: action)
+            perform(action, true)
+        }
+    }
+
+    private func holdMoved(_ dx: Int, _ dy: Int) {
+        guard var h = hold else { return }
+        defer { hold = h }
+        switch h.kind {
+        case .startClock, .instant:
+            break
+        case .adjust:
+            overlay.adjust(dx, dy)
+        case .motion:
+            h.dx += dx
+            h.dy += dy
+            // A hand holding the remote "still" drifts by a few dozen counts in a second.
+            if !h.started && abs(h.dx) + abs(h.dy) > 90 {
+                h.started = true
+                switch h.action {
+                case .draw: overlay.inkDown()
+                case .jump: jumpDialBegan()
+                case .volume: tilt = 0
+                default: break
+                }
+            }
+            guard h.started else { return }
+            switch h.action {
+            case .draw: overlay.move(dx, dy)
+            case .jump: jumpDialMoved(dx)
+            case .volume: tiltVolume(dy)
+            default: break
+            }
+        }
+    }
+
+    private func holdEnded(_ b: RemoteButton) {
+        guard let h = hold, h.button == b else { return }
+        hold = nil
+        switch h.kind {
+        case .startClock:
+            break
+        case .adjust:
+            if h.showedPointer { overlay.pointerUp(sync: false) }
+        case .instant:
+            perform(h.action, false)
+        case .motion:
+            if h.started {
+                switch h.action {
+                case .draw: overlay.inkUp()
+                case .jump: jumpDialEnded()
+                default: break
+                }
+            } else {
+                // Held and kept still, for however long: the button's other job.
+                performStill(b == .next ? store.settings.holdNextStill : store.settings.holdBackStill)
+            }
+        }
+    }
+
+    private func performStill(_ action: StillAction) {
+        switch action {
+        case .none: break
+        case .timeCheck: timeCheck()
+        case .blackout: overlay.setBlackout(!overlay.blackedOut)
+        case .toggleCursor: toggleCursor("remote")
+        case .endTalk: toggleFeedback()
+        }
+    }
+
+    /// Tap out the minutes left (or, with no length set, the minutes gone), softly: see
+    /// `Buzz.minutes`. One drawn-out tap means time is up.
+    func timeCheck() {
+        guard session.active, !session.feedback else {
+            remote.buzz(.tick)
+            return
+        }
+        if let left = session.remaining {
+            remote.buzz(left <= 0 ? .over : .minutes(left))
+            log("time check: \(left <= 0 ? "time is up" : mmss(left) + " left")")
+        } else {
+            remote.buzz(.minutes(session.elapsed))
+            log("time check: \(mmss(session.elapsed)) gone")
+        }
+    }
+
+    // MARK: jumping to a slide
+
+    private var dialValue = 0.0
+    private var dialFrom = 0
+    private var jumpTimer: Timer?
+    /// Slides are being stepped through on the way to a jump's target; the session does not
+    /// need to hear about each one.
+    private var jumping = false
+
+    private var deckSize: Int {
+        max(figma.total ?? figma.knownTotal ?? 0, session.talk?.lastSlide ?? 0, figma.slide ?? 1)
+    }
+
+    private func jumpDialBegan() {
+        guard let now = figma.slide, figma.presenting else {
+            remote.buzz(.tick)
+            return
+        }
+        dialFrom = now
+        dialValue = Double(now)
+        showDial()
+    }
+
+    private func jumpDialMoved(_ dx: Int) {
+        guard dialFrom > 0 else { return }
+        // Right for later slides, left for earlier. A slow turn steps one at a time, a
+        // quick sweep covers a lot of ground.
+        dialValue += Double(dx) * (0.007 + 0.0001 * Double(abs(dx)))
+        dialValue = min(max(dialValue, 1), Double(max(deckSize, 1)))
+        showDial()
+    }
+
+    private func showDial() {
+        let n = Int(dialValue.rounded())
+        var note = "of \(deckSize)"
+        if let section = session.talk?.section(forSlide: n) { note = section.name }
+        else if let last = session.talk?.lastSlide, last > 0, n > last { note = "backup, of \(deckSize)" }
+        overlay.showDial("Slide \(n)", note: note)
+    }
+
+    private func jumpDialEnded() {
+        overlay.showDial(nil)
+        guard dialFrom > 0 else { return }
+        let target = Int(dialValue.rounded())
+        let from = dialFrom
+        dialFrom = 0
+        if target != from { jump(to: target) }
+    }
+
+    /// Go to a slide by pressing the arrow keys for Figma, watching the slide number until
+    /// it reads the target. Slides with builds need more than one press each, which is why
+    /// this counts slides and not presses.
+    func jump(to target: Int) {
+        // Only in present mode. In the editor the arrow keys nudge whatever is selected.
+        guard AXIsProcessTrusted(), figma.pid != 0, figma.slide != nil, figma.presenting else {
+            log("no jump: Figma is not in present mode")
+            remote.buzz(.tick)
+            return
+        }
+        log("jumping from slide \(figma.slide ?? 0) to \(target)")
+        jumpTimer?.invalidate()
+        jumping = true
+        let before = figma.interval
+        figma.interval = 0.08
+        var presses = 0, stuck = 0, last = figma.slide
+        let t = Timer(timeInterval: 0.075, repeats: true) { [weak self] timer in
+            guard let self = self else { return }
+            let now = self.figma.slide
+            if now != last { stuck = 0; last = now } else { stuck += 1 }
+            guard let here = now, here != target, presses < 600, stuck < 30, self.figma.presenting else {
+                timer.invalidate()
+                self.figma.interval = before
+                self.jumping = false
+                self.session.setSlide(self.figma.slide, total: self.figma.total, presenting: self.figma.presenting)
+                self.lastSlideChange = Date()
+                log("jump ended on slide \(now.map(String.init) ?? "?") after \(presses) presses")
+                return
+            }
+            // Only press again once the last press has had its effect, or has had time to.
+            if stuck == 0 || stuck % 3 == 0 || presses == 0 {
+                let code: CGKeyCode = here < target ? 124 : 123          // right, left arrow
+                for down in [true, false] {
+                    CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: down)?.postToPid(self.figma.pid)
+                }
+                presses += 1
+                self.figma.poke(after: 0.02)
+            }
+        }
+        RunLoop.main.add(t, forMode: .common)
+        jumpTimer = t
+    }
+
     private func perform(_ action: HoldAction, _ down: Bool) {
         switch action {
         case .none: break
-        case .draw: if down { overlay.inkDown() } else { overlay.inkUp() }
+        case .draw, .jump, .volume: break          // these start when the remote moves
         case .blackout: if down { overlay.setBlackout(!overlay.blackedOut) }
         case .toggleCursor: if down { toggleCursor("remote") }
-        case .volume: if down { tilt = 0 }
         case .clock: if down { session.toggleClock() }
         case .endTalk: if down { toggleFeedback() }
         case .pinZoom: if down { overlay.togglePin(.lens) }
@@ -425,6 +606,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
         practiceWas = s.practice
         overlay.apply(s)
         remote.strength = UInt8(min(max(s.buzzStrength, 0), 255))
+        remote.softStrength = UInt8(min(max(s.tapStrength, 20), 255))
         if s.navKeys != .native && !AXIsProcessTrusted() {
             AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary)
         }
@@ -456,8 +638,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
                 log("microphone unavailable, not recording")
             })
         }
-        armedHold = false
-        zoomTilt = false
+        hold = nil
         autoStarted = false
         cursorBefore = cursor.hidden
         if s.hideCursor {
@@ -698,6 +879,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
     // MARK: AppActions
 
     func testBuzz() { remote.buzz(.long) }
+    func testTaps() { remote.buzz(.minutes(27 * 60)) }
 
     /// Draw a figure of eight with the pointer so a setting can be judged without the remote.
     func demoPointer() {
@@ -871,7 +1053,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
 
     func openSettings(tab: Int = 0) {
         if settingsWindow == nil {
-            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 720, height: 760),
+            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 720, height: 820),
                              styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
             w.title = "Spot"
             w.isReleasedWhenClosed = false
@@ -904,6 +1086,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
         case "settings.close": settingsWindow?.orderOut(nil)
         case "demo": demoPointer()
         case "feedback": toggleFeedback()
+        case "timecheck": timeCheck()
+        case "jump": if parts.count > 1, let n = Int(parts[1]) { jump(to: n) }
         case "reseat": reseatItem()
         case "menu": popUpMenu()
         case "practice.on": store.settings.practice = true
@@ -914,6 +1098,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
         case "where":
             let w = item.button?.window
             log("overlay: \(overlay.debugState)")
+            log("figma: slide=\(String(describing: figma.slide)) total=\(String(describing: figma.total)) presenting=\(figma.presenting) deck=\(figma.deckName)")
             log("focus: active=\(String(describing: FocusControl.active)) installed=\(focus.installed) owed=\(focus.owed)")
             log("menu-bar item: visible=\(item.isVisible) frame=\(w.map { NSStringFromRect($0.frame) } ?? "none") screen=\(w?.screen?.localizedName ?? "none") onscreen=\(w?.occlusionState.contains(.visible) ?? false)")
         case "sim": if parts.count > 1 { remote.simulate(parts[1], parts.dropFirst(2).compactMap { Int($0) }) }

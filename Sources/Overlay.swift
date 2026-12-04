@@ -135,7 +135,16 @@ final class Overlay {
     private let ring = CAShapeLayer()
     private let inkHost = CALayer()
     private let black = CALayer()
+    private let dialBox = CALayer()
+    private let dialText = CATextLayer()
+    private let dialNote = CATextLayer()
+    private var dialShown = false
     private let feed = ScreenFeed()
+    /// What is content and what is background on the screen, for fitting the frame.
+    private var mask: ContentMask?
+    private var maskFrom: IOSurface?
+    private var snapped: CGRect?
+    private var framed = CGRect.zero
 
     private var settings = Settings()
     private var mode = PointerMode.laser
@@ -169,7 +178,13 @@ final class Overlay {
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification,
                                                object: nil, queue: .main) { [weak self] _ in self?.rebuild() }
         feed.onFrame = { [weak self] surface in
-            guard let self = self, self.visible, self.mode.magnifies else { return }
+            guard let self = self, self.visible else { return }
+            if self.mode == .frame {
+                // A fresh look at the slide, for a frame that is still being aimed.
+                if self.pointing && self.snapping { self.place() }
+                return
+            }
+            guard self.mode.magnifies else { return }
             CATransaction.begin()
             CATransaction.setDisableActions(true)
             if self.mode == .lens { self.lens.contents = surface } else { self.zoomed.contents = surface }
@@ -233,6 +248,24 @@ final class Overlay {
             l.frame = root.bounds
             root.addSublayer(l)
         }
+        // The slide-number dial, low in the middle of the screen.
+        let scale = t.backingScaleFactor
+        dialBox.bounds = CGRect(x: 0, y: 0, width: 300, height: 120)
+        dialBox.position = CGPoint(x: root.bounds.midX, y: root.bounds.height * 0.24)
+        dialBox.cornerRadius = 20
+        dialBox.backgroundColor = NSColor.black.withAlphaComponent(0.82).cgColor
+        dialBox.opacity = dialShown ? 1 : 0
+        for (layer, size, y) in [(dialText, CGFloat(54), CGFloat(34)), (dialNote, CGFloat(17), CGFloat(8))] {
+            layer.frame = CGRect(x: 0, y: y, width: 300, height: size * 1.25)
+            layer.alignmentMode = .center
+            layer.font = NSFont.monospacedDigitSystemFont(ofSize: size, weight: .semibold)
+            layer.fontSize = size
+            layer.foregroundColor = NSColor.white.cgColor
+            layer.contentsScale = scale
+            if layer.superlayer == nil { dialBox.addSublayer(layer) }
+        }
+        dialNote.foregroundColor = NSColor.white.withAlphaComponent(0.65).cgColor
+        root.addSublayer(dialBox)
         dot.frame = .zero
         lens.frame = .zero
         v.layer?.addSublayer(root)
@@ -248,7 +281,7 @@ final class Overlay {
 
     /// Something is on screen, or may be at any moment.
     private var needed: Bool {
-        live || visible || blackedOut || stroke != nil || !(inkHost.sublayers ?? []).isEmpty
+        live || visible || blackedOut || dialShown || stroke != nil || !(inkHost.sublayers ?? []).isEmpty
     }
 
     /// Keep the overlay window on screen only while it has a job. It covers the whole
@@ -325,8 +358,12 @@ final class Overlay {
 
     // MARK: screen feed
 
+    /// The style needs a live copy of the screen: to magnify it, or to find panels in it.
+    private var wantsFeed: Bool { mode.magnifies || snapping }
+    private var snapping: Bool { mode == .frame && settings.frameSnap && frameSize == nil }
+
     private func prewarm() {
-        guard mode.magnifies else {
+        guard wantsFeed else {
             if !visible { feed.stop() }
             return
         }
@@ -356,11 +393,13 @@ final class Overlay {
         guard window != nil else { return }
         linger?.cancel()
         if mode.magnifies && !needFeed() { mode = .spotlight; style() }
+        if snapping, ScreenFeed.allowed, let s = screen { feed.start(s) }
         if !visible { anchor() }
         pointing = true
         velocity = .zero
         history = []
         if !visible { show(true) } else { place() }
+        aim()
         trailTimer?.invalidate()
         let t = Timer(timeInterval: 1.0 / 30, repeats: true) { [weak self] _ in self?.drawTrail() }
         RunLoop.main.add(t, forMode: .common)
@@ -374,6 +413,7 @@ final class Overlay {
         trailTimer = nil
         trail.path = nil
         if sync { syncCursor() }
+        aim()
         if pinned || mode.sticks { return }
         // A zoom can stay up for a moment after the button is released.
         if mode.magnifies && settings.zoomLinger > 0 {
@@ -483,6 +523,11 @@ final class Overlay {
             nudgeZoom(dy)
         case .frame:
             // Right and left for width, up and down for height.
+            // Resizing by hand starts from the fitted frame, where it is.
+            if frameSize == nil, let fit = snapped {
+                position = CGPoint(x: fit.midX, y: fit.midY)
+                frameSize = fit.size
+            }
             var s = frameSize ?? CGSize(width: settings.frameWidth, height: settings.frameHeight)
             s.width = min(max(s.width + CGFloat(dx) * 1.2, 80), root.bounds.width)
             s.height = min(max(s.height - CGFloat(dy) * 1.2, 60), root.bounds.height)
@@ -504,9 +549,58 @@ final class Overlay {
         return true
     }
 
+    /// Show the dot that marks the aim, for the styles that have one.
+    private func aim() {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        dot.opacity = visible && (mode == .laser || mode == .zoom || mode == .cross || (mode == .frame && pointing)) ? 1 : 0
+        CATransaction.commit()
+    }
+
     private func frameRect() -> CGRect {
+        if snapping, pointing, let fit = panel() { snapped = fit }
+        if snapping, let fit = snapped { return fit }
         let s = frameSize ?? CGSize(width: settings.frameWidth, height: settings.frameHeight)
         return CGRect(x: position.x - s.width / 2, y: position.y - s.height / 2, width: s.width, height: s.height)
+    }
+
+    /// The figure or block of text under the pointer, in window coordinates, with a margin.
+    private func panel() -> CGRect? {
+        guard let surface = feed.latest, root.bounds.width > 0 else { return nil }
+        if maskFrom !== surface {
+            surface.lock(options: .readOnly, seed: nil)
+            mask = ContentMask.from(bgra: UnsafeRawPointer(surface.baseAddress), width: surface.width, height: surface.height,
+                                    bytesPerRow: surface.bytesPerRow, step: max(1, surface.width / 480))
+            surface.unlock(options: .readOnly, seed: nil)
+            maskFrom = surface
+        }
+        guard let m = mask else { return nil }
+        let size = root.bounds.size
+        let x = Int(position.x / size.width * CGFloat(m.width)), y = Int((1 - position.y / size.height) * CGFloat(m.height))
+        let gap = max(2, Int((settings.frameSnapGap / 100 * Double(m.width)).rounded()))
+        guard let box = Panels.block(in: m, x: min(max(x, 0), m.width - 1), y: min(max(y, 0), m.height - 1), gap: gap) else { return nil }
+        // Too small to be a panel, or so large that it is the whole slide: not a useful fit.
+        let share = Double(box.width * box.height) / Double(m.width * m.height)
+        guard box.width >= 6, box.height >= 4, share < 0.8 else { return nil }
+        let sx = size.width / CGFloat(m.width), sy = size.height / CGFloat(m.height)
+        let fit = CGRect(x: CGFloat(box.x0) * sx, y: size.height - CGFloat(box.y1) * sy, width: CGFloat(box.width) * sx, height: CGFloat(box.height) * sy)
+        return fit.insetBy(dx: -14, dy: -12).intersection(root.bounds)
+    }
+
+    // MARK: slide dial
+
+    /// A large number low on the screen while a slide is being dialled. Nil hides it.
+    func showDial(_ title: String?, note: String = "") {
+        dialShown = title != nil
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        if let title = title {
+            dialText.string = title
+            dialNote.string = note
+        }
+        dialBox.opacity = dialShown ? 1 : 0
+        CATransaction.commit()
+        updatePresence()
     }
 
     /// Raw motion from the remote. Positive dy is downward, like a mouse.
@@ -595,8 +689,22 @@ final class Overlay {
             let p = CGMutablePath()
             p.addRect(root.bounds)
             p.addRoundedRect(in: r, cornerWidth: min(10, r.width / 2), cornerHeight: min(10, r.height / 2))
+            let rim = CGPath(roundedRect: r, cornerWidth: min(10, r.width / 2), cornerHeight: min(10, r.height / 2), transform: nil)
+            // A fitted frame hops from panel to panel, so let it glide. One that follows
+            // the hand must not lag.
+            if snapping, visible, r != framed, let from = dim.presentation()?.path ?? dim.path, let rimFrom = lensRing.presentation()?.path ?? lensRing.path {
+                for (layer, old, new) in [(dim, from, p as CGPath), (lensRing, rimFrom, rim)] {
+                    let glide = CABasicAnimation(keyPath: "path")
+                    glide.fromValue = old
+                    glide.toValue = new
+                    glide.duration = 0.14
+                    glide.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                    layer.add(glide, forKey: "path")
+                }
+            }
+            framed = r
             dim.path = p
-            lensRing.path = CGPath(roundedRect: r, cornerWidth: min(10, r.width / 2), cornerHeight: min(10, r.height / 2), transform: nil)
+            lensRing.path = rim
         case .line:
             let h = lineBoost ?? CGFloat(settings.lineHeight)
             let p = CGMutablePath()
@@ -666,7 +774,7 @@ final class Overlay {
         lens.opacity = on && m == .lens ? 1 : 0
         lensRing.opacity = on && (m == .lens || m == .frame) ? 1 : 0
         dim.opacity = on && (m == .spotlight || m == .frame || m == .line || (m == .lens && settings.lensDim)) ? 1 : 0
-        dot.opacity = on && (m == .laser || m == .zoom || m == .cross) ? 1 : 0
+        dot.opacity = on && (m == .laser || m == .zoom || m == .cross || (m == .frame && pointing)) ? 1 : 0
         if m != .zoom { zoomed.opacity = 0 }
         CATransaction.commit()
         if m == .zoom {
@@ -701,6 +809,9 @@ final class Overlay {
         }
         if !on {
             trail.path = nil
+            snapped = nil
+            // A size set by hand lasts for one frame; the next one fits itself again.
+            if settings.frameSnap { frameSize = nil }
             if m != .zoom { lens.contents = nil }
             if !live { feed.stop() }
         }

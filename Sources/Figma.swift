@@ -40,7 +40,9 @@ final class FigmaWatcher: ObservableObject {
 
     private let queue = DispatchQueue(label: "land.bfer.spot.figma", qos: .userInitiated)
     private var timer: DispatchSourceTimer?
-    private var pid: pid_t = 0
+    private(set) var pid: pid_t = 0
+    /// The size of the deck, as last seen in present mode. The editor does not report it.
+    private(set) var knownTotal: Int?
     private var counterElement: AXUIElement?
     private var last = Reading()
     private var looks = 0
@@ -83,6 +85,7 @@ final class FigmaWatcher: ObservableObject {
         DispatchQueue.main.async {
             if self.slide != r.slide { self.slide = r.slide }
             if self.total != r.total { self.total = r.total }
+            if let t = r.total { self.knownTotal = t }
             if self.presenting != r.presenting { self.presenting = r.presenting }
             if self.running != running { self.running = running }
             if self.trusted != trusted { self.trusted = trusted }

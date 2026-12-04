@@ -8,7 +8,8 @@
 //                   0xDB back click    0xDC back hold (raw XY)   0xDF pointer double-click
 //   native keys     Next types Right Arrow (0x4F), Back types Left Arrow (0x50)
 //   raw XY          about 100 reports a second, each axis clamps at +/-127
-//   vibration       feature 0x1A00 fn 1 [length 0-10, 0xE8, intensity]
+//   vibration       feature 0x1A00 fn 1 [length high, length low, intensity], length in
+//                   milliseconds: 0x00E8 is the usual 232 ms, 60 ms is a tap
 
 import AppKit
 import Combine
@@ -176,12 +177,31 @@ enum RemoteButton: String { case next, back, pointer }
 /// every step adds roughly another quarter).
 struct Buzz {
     var pulses: [UInt8]
+    /// Pulse lengths in milliseconds, for patterns that need to be gentler or finer than
+    /// the length codes allow. When set, these are played softly in place of `pulses`.
+    var millis: [Int]?
     static let tick = Buzz(pulses: [0])
     static let double = Buzz(pulses: [0, 0])
     static let triple = Buzz(pulses: [0, 0, 0])
     static let long = Buzz(pulses: [3])
     static let longDouble = Buzz(pulses: [3, 3])
     static let longTriple = Buzz(pulses: [3, 3, 3])
+
+    static let ten = 420, five = 180, one = 60          // milliseconds
+
+    /// A number of minutes, to be read with the hand, as soft taps in the manner of Roman
+    /// numerals: a long tap for each ten, a medium one for five, a short one for each minute.
+    /// Above ten minutes it is rounded to the nearest five, so there are never many taps:
+    /// 40 is four long, 25 is two long and a medium, 8 is a medium and three short.
+    static func minutes(_ seconds: Double) -> Buzz {
+        var m = max(1, Int((seconds / 60).rounded()))
+        if m > 10 { m = Int((Double(m) / 5).rounded()) * 5 }
+        let taps = [Int](repeating: ten, count: m / 10) + [Int](repeating: five, count: m % 10 / 5) + [Int](repeating: one, count: m % 5)
+        return Buzz(pulses: [], millis: taps)
+    }
+
+    /// Time is up, said softly: one drawn-out tap.
+    static let over = Buzz(pulses: [], millis: [900])
 }
 
 final class Remote: ObservableObject {
@@ -197,6 +217,8 @@ final class Remote: ObservableObject {
     /// Next and Back are routed to software (so Spot types the keys) instead of typing arrows themselves.
     var navDiverted = false
     var strength: UInt8 = 128
+    /// Strength of the soft taps of a time check.
+    var softStrength: UInt8 = 60
 
     var onClick: ((RemoteButton) -> Void)?
     var onHold: ((RemoteButton, Bool) -> Void)?
@@ -390,6 +412,8 @@ final class Remote: ObservableObject {
         case "pointer.up": held = nil; onHold?(.pointer, false)
         case "next.down": held = .next; onHold?(.next, true)
         case "next.up": held = nil; onHold?(.next, false)
+        case "next.move": if args.count == 2 { onMotion?(.next, args[0], args[1]) }
+        case "back.move": if args.count == 2 { onMotion?(.back, args[0], args[1]) }
         case "back.down": held = .back; onHold?(.back, true)
         case "back.up": held = nil; onHold?(.back, false)
         case "move": if let h = held, args.count == 2 { onMotion?(h, args[0], args[1]) }
@@ -402,6 +426,18 @@ final class Remote: ObservableObject {
     func buzz(_ pattern: Buzz) {
         guard let idx = presenterIdx else { return }
         var t = 0.0
+        if let taps = pattern.millis {
+            // The two bytes before the strength are the pulse length in milliseconds (the
+            // usual 0x00E8 is 232 ms). Short values give a tap in place of a buzz.
+            for ms in taps {
+                DispatchQueue.main.asyncAfter(deadline: .now() + t) { [weak self] in
+                    guard let self = self else { return }
+                    self.hid.send(idx, 1, [UInt8(min(ms, 2800) >> 8), UInt8(min(ms, 2800) & 0xFF), self.softStrength])
+                }
+                t += Double(ms) / 1000 + 0.19
+            }
+            return
+        }
         for length in pattern.pulses {
             DispatchQueue.main.asyncAfter(deadline: .now() + t) { [weak self] in
                 guard let self = self else { return }

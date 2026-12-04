@@ -387,6 +387,85 @@ do {
     check(!md.components(separatedBy: "## Feedback")[0].contains("Bigger font"), "feedback is kept out of the talk's own transcript")
 }
 
+// MARK: panels on a slide
+
+/// A mask drawn from rows of text: "#" is content, anything else background.
+func mask(_ rows: [String]) -> ContentMask {
+    ContentMask(width: rows[0].count, height: rows.count, content: rows.flatMap { $0.map { $0 == "#" } })
+}
+
+do {
+    // Two figures side by side, and a caption a little way under the left one.
+    let m = mask([
+        "..............................",
+        "..####......#######...........",
+        "..####......#######...........",
+        "..####......#.....#...........",
+        "..####......#######...........",
+        "..............................",
+        "..............................",
+        "..............................",
+        "..##.##.###...................",
+        "..............................",
+    ])
+    check(m.count(0, 0, 30, 10) == 16 + 7 * 3 + 2 + 7, "the mask counts content in a box")
+    check(Panels.block(in: m, x: 3, y: 2, gap: 2) == PixelBox(x0: 2, y0: 1, x1: 6, y1: 5), "a panel is the block of content around the pointer")
+    check(Panels.block(in: m, x: 14, y: 3, gap: 2) == PixelBox(x0: 12, y0: 1, x1: 19, y1: 5), "pointing at the hollow of a figure still finds the figure")
+    check(Panels.block(in: m, x: 8, y: 2, gap: 2) == PixelBox(x0: 2, y0: 1, x1: 6, y1: 5), "pointing at the white beside a panel finds the nearest one")
+    check(Panels.block(in: m, x: 3, y: 8, gap: 2) == PixelBox(x0: 2, y0: 8, x1: 11, y1: 9), "a line of text is one block, spaces between words and all")
+    check(Panels.block(in: m, x: 3, y: 8, gap: 1) == PixelBox(x0: 2, y0: 8, x1: 4, y1: 9), "a finer setting picks out a single word")
+    check(Panels.block(in: m, x: 3, y: 2, gap: 7) == PixelBox(x0: 2, y0: 1, x1: 19, y1: 9), "a coarse setting takes the two figures together, and the caption")
+    check(Panels.block(in: mask(["....", "....", "...."]), x: 1, y: 1, gap: 1) == nil, "an empty screen has no panel")
+}
+
+do {
+    // A heading, a rule under it, then a list whose lines are as far apart as the rule is from the list.
+    let m = mask([
+        "....................",
+        ".##########.........",
+        ".##########.........",
+        ".##########.........",
+        "....................",
+        ".##################.",
+        "....................",
+        "....................",
+        "....................",
+        "....................",
+        ".####.###...........",
+        ".####.###...........",
+        "....................",
+        "....................",
+        "....................",
+        "....................",
+        ".##.#####...........",
+        ".##.#####...........",
+        "....................",
+        "....................",
+        "....................",
+        "....................",
+        ".###.##.............",
+        ".###.##.............",
+        "....................",
+    ])
+    check(Panels.block(in: m, x: 3, y: 16, gap: 2) == PixelBox(x0: 1, y0: 10, x1: 9, y1: 24), "the lines of a list join into one block")
+    check(Panels.block(in: m, x: 3, y: 2, gap: 2) == PixelBox(x0: 1, y0: 1, x1: 19, y1: 6), "a heading keeps its rule and stops there, though the list is no further off than its own lines are")
+    check(Panels.block(in: m, x: 1, y: 16, gap: 1) == PixelBox(x0: 1, y0: 16, x1: 3, y1: 18), "a fine setting picks one word of one line")
+}
+
+// MARK: the time check
+
+do {
+    let x = Buzz.ten, v = Buzz.five, i = Buzz.one
+    check(Buzz.minutes(40 * 60).millis ?? [] == [x, x, x, x], "forty minutes is four long taps")
+    check(Buzz.minutes(37 * 60).millis ?? [] == [x, x, x, v], "above ten minutes it rounds to the nearest five")
+    check(Buzz.minutes(12 * 60).millis ?? [] == [x], "twelve minutes rounds to ten")
+    check(Buzz.minutes(8 * 60 + 10).millis ?? [] == [v, i, i, i], "eight minutes is a medium tap and three short")
+    check(Buzz.minutes(5 * 60 + 20).millis ?? [] == [v], "five minutes is one medium tap")
+    check(Buzz.minutes(3 * 60 + 40).millis ?? [] == [i, i, i, i], "under ten, minutes are exact, rounded to the nearest")
+    check(Buzz.minutes(20).millis ?? [] == [i], "under a minute is one short tap")
+    check((0...90).allSatisfy { (Buzz.minutes(Double($0) * 60).millis ?? []).count <= 10 }, "there are never many taps")
+}
+
 // MARK: across runs
 
 do {

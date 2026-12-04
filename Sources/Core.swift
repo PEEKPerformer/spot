@@ -63,7 +63,7 @@ enum FrameCover: String, Choice {
 }
 
 enum HoldAction: String, Choice {
-    case none, draw, blackout, toggleCursor, volume, clock, endTalk, pinZoom, pinFull, cyclePointer
+    case none, draw, jump, blackout, toggleCursor, volume, clock, endTalk, pinZoom, pinFull, cyclePointer
     var title: String {
         switch self {
         case .none: return "Do nothing"
@@ -71,10 +71,31 @@ enum HoldAction: String, Choice {
         case .pinFull: return "Full zoom, hands-free, on or off"
         case .cyclePointer: return "Switch pointer style"
         case .draw: return "Draw on the screen"
+        case .jump: return "Jump to a slide (move left or right to dial)"
         case .blackout: return "Black out the screen"
         case .toggleCursor: return "Show or hide the cursor"
         case .volume: return "Volume (hold and tilt)"
         case .clock: return "Pause or resume the clock"
+        case .endTalk: return "End the talk, start feedback"
+        }
+    }
+}
+
+extension HoldAction {
+    /// Works by moving the remote while the button is held. Such an action starts once the
+    /// remote has moved, which leaves a hold-and-release without moving free for something else.
+    var needsMotion: Bool { self == .draw || self == .jump || self == .volume }
+}
+
+/// What a short hold does when the remote is kept still.
+enum StillAction: String, Choice {
+    case none, timeCheck, blackout, toggleCursor, endTalk
+    var title: String {
+        switch self {
+        case .none: return "Do nothing"
+        case .timeCheck: return "Buzz the minutes left"
+        case .blackout: return "Black out the screen"
+        case .toggleCursor: return "Show or hide the cursor"
         case .endTalk: return "End the talk, start feedback"
         }
     }
@@ -152,11 +173,17 @@ struct Settings: Codable, Equatable {
     var frameWidth = 620.0
     var frameHeight = 340.0
     var frameCover = FrameCover.white
+    /// Fit the frame to the figure or block of text under the pointer.
+    var frameSnap = true
+    /// The narrowest gap that separates two panels, as a percentage of the screen's width.
+    var frameSnapGap = 1.2
     /// The line style: the height of the band left clear.
     var lineHeight = 56.0
 
     var holdNext = HoldAction.draw
-    var holdBack = HoldAction.blackout
+    var holdBack = HoldAction.jump
+    var holdNextStill = StillAction.timeCheck
+    var holdBackStill = StillAction.blackout
     var doubleClick = DoubleAction.zoomSwap
     var navKeys = NavKeys.native
     var inkFade = 4.0
@@ -189,6 +216,8 @@ struct Settings: Codable, Equatable {
     var startShortcut = ""
     var stopShortcut = ""
     var buzzStrength = 128.0
+    /// Strength of the soft taps of a time check.
+    var tapStrength = 60.0
     var selectedTalk: UUID?
 
     static func load(from url: URL) -> Settings {

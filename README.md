@@ -22,7 +22,12 @@ and draws its own pointer, zoom and ink over the slides.
 - **Pointer.** Hold the top button for a laser dot, spotlight, ring, zoom lens or full-screen
   zoom. The pointer is drawn in an overlay, so the system cursor never moves. Three more
   styles are experimental: a frame that opens a box on part of the slide and covers the rest,
-  a line that leaves one band clear, and a crosshair.
+  a line that leaves one band clear, and a crosshair. The frame fits itself to the figure
+  or block of text under the pointer.
+- **Slide jump.** Hold Back and sweep the remote right or left to dial a slide number, then
+  let go to jump there. Works in Figma's present mode.
+- **Time check.** Hold Next for a moment with the remote still, and it taps out the minutes
+  left: a long tap for each ten, a medium one for five, a short one for each minute.
 - **Zoom.** Double-click the top button to swap the pointer for the zoom lens, then hold the
   button to zoom. Hold Next and tilt to change the zoom strength. The zoom shows live video
   of the screen.
@@ -91,7 +96,9 @@ On the remote, during a session:
 | Double-click the top button | Swap the pointer for the zoom lens, and back |
 | Hold Next and tilt, with the zoom selected | Zoom in or out |
 | Hold Next and move, with the pointer selected | Draw |
-| Hold Back | Blackout on or off |
+| Hold Next, keeping still | Tap out the minutes left |
+| Hold Back and sweep right or left | Dial a slide and jump to it |
+| Hold Back, keeping still | Blackout on or off |
 | Leave the last slide of the talk, or Ctrl+Option+E | End the talk and start feedback |
 
 The same binary is a command line for the running app:
@@ -111,6 +118,16 @@ The same binary is a command line for the running app:
 
 The log is `~/Library/Logs/spot.log`. Settings and talks are in
 `~/Library/Application Support/Spot/`.
+
+## How the frame finds a panel
+
+A slide is content on a plain background, with gutters of background between its parts. The
+frame takes a shrunken copy of the screen, calls the most common colour the background, and
+grows a box from the pointer until every side meets a gutter. Sideways the gutter has to be
+a set width (the "Fit detail" setting). Up and down it depends on what is either side of the
+gap, so that the lines of a list join into one block while a heading stays apart from what
+is under it. Holding Next and moving the remote resizes the frame by hand from wherever it
+fitted.
 
 ## Recorded runs
 
@@ -167,8 +184,8 @@ seconds during a session to keep the link up.
 ./test.sh
 ```
 
-The tests cover the pacing logic (plans, ahead and behind, buzz rules, run records) and the
-practice reports (words to slides, the notes, trends). They run on a fake clock and need no
+The tests cover the pacing logic (plans, ahead and behind, buzz rules, run records), the
+practice reports (words to slides, the notes, trends) and the panel finder. They run on a fake clock and need no
 remote.
 
 ## Source layout
@@ -183,6 +200,7 @@ remote.
 | `Sources/Report.swift` | Words to slides, the readable notes, trends across runs |
 | `Tests/main.swift` | Tests for the pacing logic |
 | `Sources/Overlay.swift` | Pointer styles, zoom, ink, blackout, screen capture |
+| `Sources/Panels.swift` | Finds the figure or text block under the pointer |
 | `Sources/Views.swift` | Clock panel, Settings window and run review (SwiftUI) |
 | `Sources/App.swift` | Menu bar, hot keys, wiring |
 | `Sources/Core.swift` | Settings, talks, persistence |

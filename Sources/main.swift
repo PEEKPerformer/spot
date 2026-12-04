@@ -131,7 +131,11 @@ case "transcribe":
         fail(why)
     }
 
-case "demo", "quit", "where", "reseat", "menu", "feedback":
+case "jump":
+    guard args.count == 2, Int(args[1]) != nil else { fail("usage: spot jump <slide number>") }
+    tell("jump \(args[1])")
+
+case "demo", "quit", "where", "reseat", "menu", "feedback", "timecheck":
     tell(args[0])
 
 case "sim":
@@ -245,6 +249,7 @@ default:
       present start|stop           rehearse start|stop
       cursor hide|show|toggle      settings [tab]      demo
       feedback                     end the talk and take feedback (again: back to the talk)
+      jump <n>                     go to slide n in Figma       timecheck: buzz the minutes left
       record on|off|always         record sessions (on: for today only)
       runs                         list recorded practice runs
       transcribe [folder]          transcribe a run (the latest by default)

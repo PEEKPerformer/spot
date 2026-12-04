@@ -182,6 +182,7 @@ protocol AppActions: AnyObject {
     func startSession(_ mode: Session.Mode)
     func stopSession()
     func testBuzz()
+    func testTaps()
     func demoPointer()
 }
 
@@ -215,7 +216,7 @@ struct SettingsView: View {
                 .tabItem { Text("Setup") }.tag(SettingsTab.setup.rawValue)
         }
         .padding(16)
-        .frame(width: 720, height: 760)
+        .frame(width: 720, height: 820)
     }
 }
 
@@ -816,6 +817,10 @@ struct PointerTab: View {
                     ForEach(FrameCover.allCases) { Text($0.title).tag($0) }
                 }.frame(maxWidth: 300)
             }
+            Toggle("Frame fits the figure or text block under the pointer", isOn: $store.settings.frameSnap)
+            Slider(value: $store.settings.frameSnapGap, in: 0.4...4) { Text("Fit detail") }
+                .disabled(!store.settings.frameSnap)
+            Note("Fit detail is the narrowest gap that counts as separating two panels. Lower picks out smaller pieces.")
             Slider(value: $store.settings.frameWidth, in: 120...1600) { Text("Frame width") }
             Slider(value: $store.settings.frameHeight, in: 80...1000) { Text("Frame height") }
             Note("Experimental. Frame opens a box on part of the slide and covers the rest, to walk through a busy slide piece by piece. It stays open when you let go; hold the top button to move it, hold Next and move the remote to resize it, double-click or change slide to close it. Line leaves one band clear and Crosshair draws two lines through the pointer; both show only while held.")
@@ -855,9 +860,16 @@ struct ButtonsTab: View {
             Picker("Hold Next", selection: $store.settings.holdNext) {
                 ForEach(HoldAction.allCases) { Text($0.title).tag($0) }
             }
+            Picker("Hold Next, keeping still", selection: $store.settings.holdNextStill) {
+                ForEach(StillAction.allCases) { Text($0.title).tag($0) }
+            }.disabled(!store.settings.holdNext.needsMotion)
             Picker("Hold Back", selection: $store.settings.holdBack) {
                 ForEach(HoldAction.allCases) { Text($0.title).tag($0) }
             }
+            Picker("Hold Back, keeping still", selection: $store.settings.holdBackStill) {
+                ForEach(StillAction.allCases) { Text($0.title).tag($0) }
+            }.disabled(!store.settings.holdBack.needsMotion)
+            Note("Drawing, the slide jump and volume work by moving the remote while the button is held. A short hold with the remote kept still is then free for a second job. The slide jump works in Figma's present mode: move right for later slides, left for earlier, and let go to jump.")
             Picker("Double-click the top button", selection: $store.settings.doubleClick) {
                 ForEach(DoubleAction.allCases) { Text($0.title).tag($0) }
             }
@@ -1005,6 +1017,11 @@ struct SetupTab: View {
                     Slider(value: $store.settings.buzzStrength, in: 40...255).frame(width: 260)
                     Button("Test Buzz") { actions?.testBuzz() }.disabled(!remote.connected)
                 }
+                HStack {
+                    Text("Time-check taps")
+                    Slider(value: $store.settings.tapStrength, in: 20...160).frame(width: 260)
+                    Button("Test (25 min)") { actions?.testTaps() }.disabled(!remote.connected)
+                }
                 Divider()
                 Text("Buzz guide").font(.headline)
                 Text("""
@@ -1013,6 +1030,7 @@ struct SetupTab: View {
                      3 short: well behind pace
                      1 long: a time cue (minutes left)
                      3 long: time is up
+                     Time check, in soft taps: a long one for each 10 minutes left, a medium one for 5, a short one for each minute. Above 10 minutes it rounds to the nearest 5. One drawn-out tap: time is up
                      """)
                     .font(.system(size: 12)).foregroundColor(.secondary)
             }
