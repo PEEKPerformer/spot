@@ -48,6 +48,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
     private var lastMouse = Date.distantPast
     /// In a session: keep the cursor hidden except while the mouse or trackpad is in use.
     private var autoHide = false
+    /// The session is keeping the cursor hidden (and the user has not overridden that).
+    private var sessionHides = false
+    private var ownMouseMonitor: Any?
     /// Log every button event. On while the app is young; turn off with SPOT_QUIET=1.
     private let verbose = ProcessInfo.processInfo.environment["SPOT_QUIET"] == nil
     private var appliedNav = false
@@ -112,7 +115,14 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
             object: nil, suspensionBehavior: .deliverImmediately)
 
         every(0.5) { [unowned self] in
-            if self.autoHide && !self.cursor.hidden && Date().timeIntervalSince(self.lastMouse) > 2.5 { self.cursor.set(true) }
+            if self.session.active && self.sessionHides {
+                // Hidden while presenting, except while the mouse is in use (if that option
+                // is on) and while one of Spot's own windows is open and needs a pointer.
+                let ownWindow = self.settingsWindow?.isVisible == true
+                let idle = Date().timeIntervalSince(self.lastMouse) > 2.5
+                let hide = !ownWindow && (!self.autoHide || idle)
+                if hide != self.cursor.hidden { self.cursor.set(hide) }
+            }
             self.cursor.reassert()
             self.refresh()
             if self.session.active {
@@ -400,13 +410,20 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
         cursorBefore = cursor.hidden
         if s.hideCursor {
             cursor.set(true)
+            sessionHides = true
             autoHide = s.revealOnMouse
-            mouseMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged]) { [weak self] _ in
+            // The remote never moves the system cursor while Spot controls it, so any
+            // movement here is the real mouse or trackpad.
+            let moved: () -> Void = { [weak self] in
                 guard let self = self else { return }
-                // The remote never moves the system cursor while Spot controls it, so any
-                // movement here is the real mouse or trackpad.
                 self.lastMouse = Date()
-                if self.autoHide && self.cursor.hidden { self.cursor.set(false) }
+                if self.sessionHides && self.autoHide && self.cursor.hidden { self.cursor.set(false) }
+            }
+            mouseMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged]) { _ in moved() }
+            // A global monitor never sees events that go to Spot's own windows.
+            ownMouseMonitor = NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged, .leftMouseDown]) { event in
+                moved()
+                return event
             }
         }
         if s.keepAwake {
@@ -446,8 +463,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
         overlay.reset()
         hud.hide()
         if let m = mouseMonitor { NSEvent.removeMonitor(m) }
+        if let m = ownMouseMonitor { NSEvent.removeMonitor(m) }
         mouseMonitor = nil
+        ownMouseMonitor = nil
         autoHide = false
+        sessionHides = false
         cursor.set(cursorBefore)
         if awake != 0 {
             IOPMAssertionRelease(awake)
@@ -597,7 +617,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
     func setCursorHidden(_ hide: Bool, _ source: String) {
         lastToggle = Date()
         // A manual choice during a session sticks: shown stays shown, hidden goes back to automatic.
-        if session.active { autoHide = hide && store.settings.hideCursor && store.settings.revealOnMouse }
+        if session.active {
+            sessionHides = hide
+            autoHide = hide && store.settings.hideCursor && store.settings.revealOnMouse
+        }
         guard hide != cursor.hidden else { return }
         cursor.set(hide)
         log("cursor \(hide ? "hidden" : "shown") (\(source))")
