@@ -317,6 +317,18 @@ do {
     check(near(words[2].t, 5.89) && near(words[2].end, 6.63), "a word runs from its first token to its last")
 }
 
+do {
+    var run = RunRecord()
+    run.positionsAreSlides = true
+    run.events = [0.0, 10, 11, 12, 13].enumerated().map { RunEvent(t: $1, position: $0) }
+    run.clockStart = 0
+    run.wallDuration = 30
+    run.slideSeconds = [10, 1, 1, 1, 17]
+    let md = Report.markdown(run: run, words: [word(2, "Start."), word(10.2, "flipping"), word(11.2, "past"), word(12.2, "these."), word(15, "Here.")])
+    check(md.contains("### Moving through slides 2 to 4 (0:10 to 0:13)\n\nflipping past these."), "words said while flipping through slides are kept as one passage")
+    check(md.contains("### Slide 1 (0:00 to 0:10)") && md.contains("### Slide 5 (0:13 to 0:30)"), "and the slides either side keep their own headings")
+}
+
 // MARK: across runs
 
 do {

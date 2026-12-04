@@ -144,6 +144,7 @@ enum Report {
             md += "- Words: \(count(n))" + (run.duration >= 30 ? ", \(Int((Double(n) / run.duration * 60).rounded())) a minute overall" : "") + "\n"
             md += "- Fillers: \(fillers(in: spoken.flatMap { $0.words })) (um, uh, er, ah, basically, you know, sort of, kind of, I mean). Whisper leaves out many of these, so read the count as a lower bound.\n"
             md += "- Transcript: \(model.isEmpty ? "Whisper" : "Whisper, model \(model)"), \(count(all.count)) words in all. Times below are minutes:seconds into audio.m4a.\n"
+            md += "- Whisper does not tell voices apart: if someone else spoke, their words are in here too.\n"
         } else if run.folder.isEmpty {
             md += "- Audio: not recorded\n"
         } else {
@@ -174,18 +175,40 @@ enum Report {
 
         guard words != nil else { return md }
         md += "\n## What was said\n"
-        var seen = Set<Int>()
-        for s in stays where !s.words.isEmpty || s.to - s.from >= 3 {
-            var title = "\(unit) \(s.position + 1)"
-            if s.beforeClock {
-                title = "Before the clock started (\(unit.lowercased()) \(s.position + 1))"
-            } else if !seen.insert(s.position).inserted {
-                title += ", again"
+        // A run of stays of a few seconds each is someone moving through the deck, not
+        // talking to a slide. Cut per slide, that reads as one word under each heading,
+        // so it is kept together as one passage.
+        func brief(_ s: Slice) -> Bool { s.to - s.from < 4 && !s.beforeClock }
+        var blocks: [[Slice]] = []
+        for s in stays {
+            if brief(s), let last = blocks.last, last.allSatisfy(brief) {
+                blocks[blocks.count - 1].append(s)
+            } else {
+                blocks.append([s])
             }
-            var detail = "\(mmss(s.from)) to \(mmss(s.to))"
-            if !s.beforeClock, s.position < run.planSeconds.count { detail += ", budget \(mmss(run.planSeconds[s.position]))" }
+        }
+        var seen = Set<Int>()
+        for block in blocks {
+            guard let first = block.first, let last = block.last else { continue }
+            let said = block.flatMap { $0.words }
+            guard !said.isEmpty || last.to - first.from >= 3 else { continue }
+            var title: String
+            var detail = "\(mmss(first.from)) to \(mmss(last.to))"
+            if block.count > 1 {
+                let low = block.map { $0.position }.min() ?? 0, high = block.map { $0.position }.max() ?? 0
+                title = "Moving through \(unit.lowercased())s \(low + 1) to \(high + 1)"
+                block.forEach { seen.insert($0.position) }
+            } else {
+                title = "\(unit) \(first.position + 1)"
+                if first.beforeClock {
+                    title = "Before the clock started (\(unit.lowercased()) \(first.position + 1))"
+                } else if !seen.insert(first.position).inserted {
+                    title += ", again"
+                }
+                if !first.beforeClock, first.position < run.planSeconds.count { detail += ", budget \(mmss(run.planSeconds[first.position]))" }
+            }
             md += "\n### \(title) (\(detail))\n\n"
-            md += (s.words.isEmpty ? "*Nothing said.*" : s.text) + "\n"
+            md += (said.isEmpty ? "*Nothing said.*" : said.map { $0.text }.joined(separator: " ")) + "\n"
         }
         return md
     }
