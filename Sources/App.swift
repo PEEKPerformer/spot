@@ -51,6 +51,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
     /// The session is keeping the cursor hidden (and the user has not overridden that).
     private var sessionHides = false
     private var ownMouseMonitor: Any?
+    private var menuOpen = false
     /// Log every button event. On while the app is young; turn off with SPOT_QUIET=1.
     private let verbose = ProcessInfo.processInfo.environment["SPOT_QUIET"] == nil
     private var appliedNav = false
@@ -62,16 +63,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
     // MARK: launch
 
     func applicationDidFinishLaunching(_ note: Notification) {
-        // A new menu-bar item is put at the far left, which is the first place to be cut off
-        // by a notch or swept into a menu-bar manager's hidden section. Ask for a place near
-        // the right instead, the first time. After that macOS remembers where it is dragged.
-        let place = "NSStatusItem Preferred Position \(Self.itemName)"
-        if UserDefaults.standard.object(forKey: place) == nil { UserDefaults.standard.set(170, forKey: place) }
-        item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        item.autosaveName = Self.itemName
-        let menu = NSMenu()
-        menu.delegate = self
-        item.menu = menu
+        makeItem()
 
         // A crash mid-talk must not leave Options+ off for good.
         if store.settings.ownership != .always { OptionsPlus.restore() }
@@ -118,7 +110,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
             if self.session.active && self.sessionHides {
                 // Hidden while presenting, except while the mouse is in use (if that option
                 // is on) and while one of Spot's own windows is open and needs a pointer.
-                let ownWindow = self.settingsWindow?.isVisible == true
+                let ownWindow = self.settingsWindow?.isVisible == true || self.menuOpen
                 let idle = Date().timeIntervalSince(self.lastMouse) > 2.5
                 let hide = !ownWindow && (!self.autoHide || idle)
                 if hide != self.cursor.hidden { self.cursor.set(hide) }
@@ -153,6 +145,42 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
         updateOwnership()
         refresh()
         log("Spot started")
+    }
+
+    private func makeItem() {
+        // A new menu-bar item is put at the far left, which is the first place to be cut off
+        // by a notch or swept into a menu-bar manager's hidden section. Ask for a place near
+        // the right instead. macOS remembers where it is dragged after that, and forgets
+        // again whenever the item is removed.
+        let place = "NSStatusItem Preferred Position \(Self.itemName)"
+        if UserDefaults.standard.object(forKey: place) == nil { UserDefaults.standard.set(170, forKey: place) }
+        item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        item.autosaveName = Self.itemName
+        let menu = NSMenu()
+        menu.delegate = self
+        item.menu = menu
+        shownFace = ""
+    }
+
+    /// Take the icon out of the menu bar and put it back, for when it has been left in a
+    /// place where it does not draw.
+    func reseatItem() {
+        NSStatusBar.system.removeStatusItem(item)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+            self.makeItem()
+            self.refresh()
+            log("menu-bar item put back")
+        }
+    }
+
+    /// Show Spot's menu at the mouse, without going through the menu bar.
+    func popUpMenu() {
+        guard let menu = item.menu, !menuOpen else { return }
+        menuOpen = true
+        if cursor.hidden { cursor.set(false) }
+        NSApp.activate(ignoringOtherApps: true)
+        menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)     // returns when the menu closes
+        menuOpen = false
     }
 
     func applicationWillTerminate(_ note: Notification) { cleanUp() }
@@ -839,6 +867,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
         case "settings": openSettings(tab: parts.count > 1 ? Int(parts[1]) ?? 0 : 0)
         case "settings.close": settingsWindow?.orderOut(nil)
         case "demo": demoPointer()
+        case "reseat": reseatItem()
+        case "menu": popUpMenu()
         case "practice.on": store.settings.practice = true
         case "practice.off": store.settings.practice = false
         case "practice.always":
@@ -865,12 +895,14 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
             switch id.id {
             case 1: me.toggleCursor("hotkey")
             case 2: me.menuPresent()
-            default: me.openSettings()
+            case 3: me.openSettings()
+            default: DispatchQueue.main.async { me.popUpMenu() }
             }
             return noErr
         }, 1, &spec, Unmanaged.passUnretained(self).toOpaque(), nil)
-        // C: cursor. P: present. S: settings, for when the menu-bar icon is out of sight.
-        for (n, code) in [(UInt32(1), kVK_ANSI_C), (UInt32(2), kVK_ANSI_P), (UInt32(3), kVK_ANSI_S)] {
+        // C: cursor. P: present. S: settings. M: the menu itself, under the mouse, for when
+        // the menu-bar icon is out of sight.
+        for (n, code) in [(UInt32(1), kVK_ANSI_C), (UInt32(2), kVK_ANSI_P), (UInt32(3), kVK_ANSI_S), (UInt32(4), kVK_ANSI_M)] {
             var ref: EventHotKeyRef?
             let st = RegisterEventHotKey(UInt32(code), UInt32(controlKey | optionKey),
                                          EventHotKeyID(signature: 0x53504F54, id: n), GetApplicationEventTarget(), 0, &ref)

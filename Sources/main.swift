@@ -131,7 +131,7 @@ case "transcribe":
         fail(why)
     }
 
-case "demo", "quit", "where":
+case "demo", "quit", "where", "reseat", "menu":
     tell(args[0])
 
 case "sim":
@@ -189,9 +189,33 @@ case "listen":
     CFRunLoopRun()
 
 case "install":
+    // Copy the app to ~/Applications and run it from there, started by launchd.
+    //
+    // macOS files each menu-bar item under the app it holds responsible for the process,
+    // and remembers that by the binary's path. A copy that was once started from a
+    // terminal is filed under the terminal for good, and a menu-bar manager then cannot
+    // place its icon. The build folder is where that happens during development, so the
+    // installed copy lives somewhere that is never run by hand.
+    let built = URL(fileURLWithPath: executablePath()).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    let apps = homeDir.appendingPathComponent("Applications")
+    let home = apps.appendingPathComponent("Spot.app")
+    OptionsPlus.launchctl(["bootout", "gui/\(getuid())/\(appLabel)"])
+    // A copy started some other way (opened from Finder, say) outlives the launchd job.
+    if appRunning() {
+        DistributedNotificationCenter.default().postNotificationName(
+            Notification.Name("\(appLabel).cmd"), object: "quit", userInfo: nil, deliverImmediately: true)
+    }
+    for _ in 0..<40 where appRunning() { Thread.sleep(forTimeInterval: 0.25) }
+    if appRunning() { fail("Spot is still running and would not quit. Quit it and run install again.") }
+    if built.standardizedFileURL != home.standardizedFileURL {
+        guard built.pathExtension == "app" else { fail("Run install from inside Spot.app (build it first with ./build.sh).") }
+        try? FileManager.default.createDirectory(at: apps, withIntermediateDirectories: true)
+        try? FileManager.default.removeItem(at: home)          // an older copy, or a link to the build folder
+        do { try FileManager.default.copyItem(at: built, to: home) } catch { fail("Could not copy Spot.app to \(home.path): \(error.localizedDescription)") }
+    }
     let plist: [String: Any] = [
         "Label": appLabel,
-        "ProgramArguments": [executablePath(), "daemon"],
+        "ProgramArguments": [home.appendingPathComponent("Contents/MacOS/spot").path, "daemon"],
         "RunAtLoad": true,
         // Always restart: macOS quits the app when a privacy permission is granted.
         // "Quit Spot" unloads the job, so quitting still means quitting.
@@ -203,10 +227,8 @@ case "install":
     ]
     let data = try! PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
     try! data.write(to: agentURL)
-    OptionsPlus.launchctl(["bootout", "gui/\(getuid())/\(appLabel)"])
-    Thread.sleep(forTimeInterval: 0.5)
     let st = OptionsPlus.launchctl(["bootstrap", "gui/\(getuid())", agentURL.path])
-    print(st == 0 ? "installed and started (log: \(logURL.path))" : "launchctl bootstrap failed with status \(st)")
+    print(st == 0 ? "installed to \(home.path) and started (log: \(logURL.path))" : "launchctl bootstrap failed with status \(st)")
     exit(st)
 
 case "uninstall":
