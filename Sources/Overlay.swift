@@ -567,7 +567,7 @@ final class Overlay {
     private func aim() {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        dot.opacity = visible && (mode == .laser || mode == .zoom || mode == .cross || (mode == .frame && pointing)) ? 1 : 0
+        dot.opacity = visible && (mode == .laser || mode == .cross || (mode == .frame && pointing)) ? 1 : 0
         CATransaction.commit()
     }
 
@@ -745,11 +745,9 @@ final class Overlay {
             lensRing.path = CGPath(ellipseIn: CGRect(x: position.x - glass / 2, y: position.y - glass / 2, width: glass, height: glass), transform: nil)
             if settings.lensDim { dim.path = hole(glass / 2) }
         case .zoom:
-            let r = zoomRect()
-            zoomed.contentsRect = r
-            // The dot marks what is being pointed at inside the magnified view.
-            dot.position = CGPoint(x: (position.x / size.width - r.minX) / r.width * size.width,
-                                   y: (position.y / size.height - r.minY) / r.height * size.height)
+            // No dot here: the view is centred on the pointer, so a dot would only ever sit in
+            // the middle of the screen.
+            zoomed.contentsRect = zoomRect()
         }
         CATransaction.commit()
     }
@@ -789,7 +787,7 @@ final class Overlay {
         lens.opacity = on && m == .lens ? 1 : 0
         lensRing.opacity = on && (m == .lens || m == .frame) ? 1 : 0
         dim.opacity = on && (m == .spotlight || m == .frame || m == .line || (m == .lens && settings.lensDim)) ? 1 : 0
-        dot.opacity = on && (m == .laser || m == .zoom || m == .cross || (m == .frame && pointing)) ? 1 : 0
+        dot.opacity = on && (m == .laser || m == .cross || (m == .frame && pointing)) ? 1 : 0
         if m != .zoom { zoomed.opacity = 0 }
         CATransaction.commit()
         if m == .zoom {
@@ -870,7 +868,7 @@ final class Overlay {
         guard let s = stroke else { return }
         stroke = nil
         strokePath = nil
-        if !(visible && (mode == .laser || mode == .zoom)) { dot.opacity = 0 }
+        if !(visible && mode == .laser) { dot.opacity = 0 }
         syncCursor()
         let fade = settings.inkFade
         DispatchQueue.main.asyncAfter(deadline: .now() + fade) {
