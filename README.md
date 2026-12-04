@@ -49,8 +49,10 @@ not running.
 
 `build.sh` compiles `Spot.app` and signs it with a local self-signed identity. It creates that
 identity on the first run (see `make-identity.sh`). `spot install` copies the app to
-`~/Applications` and adds a LaunchAgent so it starts at login. Do not start the menu-bar app
-from a terminal: macOS then files its menu-bar icon under the terminal, for good.
+`/Applications` and adds a LaunchAgent so it starts at login. It has to be `/Applications`:
+while a menu-bar manager such as Thaw has anything hidden, macOS 27 does not draw the icon of
+an app that runs from anywhere else. Do not start the menu-bar app from a terminal either:
+macOS then files its icon under the terminal, for good.
 
 Spot asks for three permissions as it needs them:
 

@@ -189,16 +189,18 @@ case "listen":
     CFRunLoopRun()
 
 case "install":
-    // Copy the app to ~/Applications and run it from there, started by launchd.
+    // Copy the app to /Applications and run it from there, started by launchd.
     //
-    // macOS files each menu-bar item under the app it holds responsible for the process,
-    // and remembers that by the binary's path. A copy that was once started from a
-    // terminal is filed under the terminal for good, and a menu-bar manager then cannot
-    // place its icon. The build folder is where that happens during development, so the
-    // installed copy lives somewhere that is never run by hand.
+    // It has to be /Applications. While a menu-bar manager has anything hidden, macOS 27
+    // stops drawing the menu-bar icon of an app that runs from anywhere else, the user's
+    // own ~/Applications included: the icon keeps a position and is simply not painted
+    // (thaw-app/Thaw#1326, #1142). And the copy must never be started from a terminal,
+    // because macOS then files its icon under the terminal for good.
     let built = URL(fileURLWithPath: executablePath()).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-    let apps = homeDir.appendingPathComponent("Applications")
+    let apps = URL(fileURLWithPath: "/Applications")
+    guard FileManager.default.isWritableFile(atPath: apps.path) else { fail("Cannot write to /Applications. Copy Spot.app there by hand, then run its spot install.") }
     let home = apps.appendingPathComponent("Spot.app")
+    let old = homeDir.appendingPathComponent("Applications/Spot.app")          // where earlier versions went
     OptionsPlus.launchctl(["bootout", "gui/\(getuid())/\(appLabel)"])
     // A copy started some other way (opened from Finder, say) outlives the launchd job.
     if appRunning() {
@@ -209,8 +211,8 @@ case "install":
     if appRunning() { fail("Spot is still running and would not quit. Quit it and run install again.") }
     if built.standardizedFileURL != home.standardizedFileURL {
         guard built.pathExtension == "app" else { fail("Run install from inside Spot.app (build it first with ./build.sh).") }
-        try? FileManager.default.createDirectory(at: apps, withIntermediateDirectories: true)
-        try? FileManager.default.removeItem(at: home)          // an older copy, or a link to the build folder
+        try? FileManager.default.removeItem(at: home)
+        if built.standardizedFileURL != old.standardizedFileURL { try? FileManager.default.removeItem(at: old) }
         do { try FileManager.default.copyItem(at: built, to: home) } catch { fail("Could not copy Spot.app to \(home.path): \(error.localizedDescription)") }
     }
     let plist: [String: Any] = [
