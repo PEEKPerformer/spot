@@ -220,6 +220,20 @@ final class Overlay {
         style()
         prewarm()
         if wasVisible && pointing { show(true) }
+        // Say which style is now on the button; nothing else shows until it is held.
+        flashDial(mode.title, note: "hold the top button")
+    }
+
+    private var dialFlash = 0
+
+    /// Show a word or two low on the screen for a moment.
+    func flashDial(_ title: String, note: String = "") {
+        showDial(title, note: note)
+        let mine = dialFlash
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
+            guard let self = self, self.dialFlash == mine else { return }
+            self.showDial(nil)
+        }
     }
 
     // MARK: window
@@ -591,6 +605,7 @@ final class Overlay {
 
     /// A large number low on the screen while a slide is being dialled. Nil hides it.
     func showDial(_ title: String?, note: String = "") {
+        dialFlash += 1                    // a dial put up on purpose is not taken down by an old flash
         dialShown = title != nil
         CATransaction.begin()
         CATransaction.setDisableActions(true)

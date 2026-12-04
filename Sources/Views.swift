@@ -830,7 +830,14 @@ struct PointerTab: View {
                     }
                 }
             }
-            Note("Ticked styles are the ones \"Switch pointer style\" steps through.")
+            if store.settings.doubleClick == .cyclePointer || store.settings.holdNext == .cyclePointer || store.settings.holdBack == .cyclePointer {
+                Note("Ticked styles are the ones \"Switch pointer style\" steps through. The name of each shows on screen for a moment as you switch.")
+            } else {
+                HStack {
+                    Note("These ticks do nothing yet: no button is set to \"Switch pointer style\". Double-click currently does \"\(store.settings.doubleClick.title)\".", color: .orange)
+                    Button("Use Double-Click") { store.settings.doubleClick = .cyclePointer }
+                }
+            }
             ColorPicker("Colour", selection: color, supportsOpacity: false)
             Slider(value: $store.settings.pointerSize, in: 8...40) { Text("Dot size") }
             Slider(value: $store.settings.spotlightRadius, in: 60...400) { Text("Spotlight size") }
