@@ -168,6 +168,23 @@ under the slide that was up, with its time in the recording. Words said while pa
 slide go with the slide the paging stops on.
 Whisper's word times are good to a few tenths of a second, and it leaves out many "um"s.
 
+### Who said what
+
+Whisper does not tell voices apart. For a recording with several people, `diarize.py` labels
+the speakers. It runs pyannote's Community-1 model on the Mac and uses the word times Spot
+already has:
+
+```sh
+uv run --python 3.12 --with 'pyannote.audio>=4.0.4' --with soundfile diarize.py "<run folder>"
+```
+
+It writes `speakers.md` (the conversation turn by turn, with the slide that was up) and
+`speakers.json` into the run folder. The presenter is the voice that talks most during the
+talk; the other voices are numbered. Treat the labels as a guess on short interjections.
+The model is gated: accept its terms once at
+https://huggingface.co/pyannote/speaker-diarization-community-1 and sign in with
+`huggingface-cli login`. Transcribe the run first.
+
 ## How it shares the remote with Logi Options+
 
 Options+ cannot ignore a single device, and button events do not reach a second program
@@ -199,6 +216,7 @@ remote.
 | `Sources/Recorder.swift` | Microphone recording, and running Whisper |
 | `Sources/Report.swift` | Words to slides, the readable notes, trends across runs |
 | `Tests/main.swift` | Tests for the pacing logic |
+| `diarize.py` | Speaker labels for a recording (Python, pyannote) |
 | `Sources/Overlay.swift` | Pointer styles, zoom, ink, blackout, screen capture |
 | `Sources/Panels.swift` | Finds the figure or text block under the pointer |
 | `Sources/Views.swift` | Clock panel, Settings window and run review (SwiftUI) |
