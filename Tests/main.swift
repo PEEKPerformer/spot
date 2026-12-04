@@ -466,6 +466,36 @@ do {
     check((0...90).allSatisfy { (Buzz.minutes(Double($0) * 60).millis ?? []).count <= 10 }, "there are never many taps")
 }
 
+// MARK: a transcript stuck in a loop
+
+do {
+    func say(_ text: String) -> [SpokenWord] { text.split(separator: " ").enumerated().map { word(Double($0.offset), String($0.element)) } }
+    let stuck = say("so the film heats up. And you are saying it is reliable. And you are saying it is reliable. And you are saying it is reliable. And you are saying it is reliable. And you are saying it is reliable. Anyway, next slide.")
+    check(Whisper.withoutLoops(stuck).map { $0.text }.joined(separator: " ") == "so the film heats up. And you are saying it is reliable. Anyway, next slide.", "a phrase repeated over and over is kept once")
+    let real = say("return and leave, return and leave. Yeah. Yeah. Yeah. it goes up, it goes up by six")
+    check(Whisper.withoutLoops(real) == real, "ordinary repetition in speech is left alone")
+    check(Whisper.withoutLoops(say("no no no no no stop")).map { $0.text } == ["no", "stop"], "a single word said many times over is kept once too")
+}
+
+// MARK: cutting silence, keeping time
+
+do {
+    // 20 ms frames: 2 s of speech, 5 s of quiet, 1 s of speech, 1 s of quiet (too short to cut), 1 s of speech.
+    let loud: Float = -25, hush: Float = -62
+    let levels = [Float](repeating: loud, count: 100) + [Float](repeating: hush, count: 250) + [Float](repeating: loud, count: 50)
+        + [Float](repeating: hush, count: 50) + [Float](repeating: loud, count: 50)
+    let kept = Squeeze.keep(levels: levels, longest: 100, pad: 20)
+    check(kept == [0..<120, 330..<500], "a long pause is cut down to a short one, and a short pause is left alone")
+    let map = Squeeze.map(kept, frameSeconds: 0.02)
+    check(near(map.original(1.0), 1.0) && near(map.original(2.3), 2.3), "times before the cut are unchanged")
+    check(near(map.original(2.5), 6.7) && near(map.original(3.0), 7.2), "times after the cut are moved back to where they were")
+    check(near(map.original(99), 10.0), "a time past the end stops at the end")
+    let quiet = Squeeze.keep(levels: [Float](repeating: hush, count: 200) + [Float](repeating: loud, count: 100), longest: 100, pad: 20)
+    check(quiet == [180..<300], "silence at the start is cut too")
+    let steady = Squeeze.keep(levels: [Float](repeating: loud, count: 300), longest: 100, pad: 20)
+    check(steady == [0..<300], "a recording with no pause is kept whole")
+}
+
 // MARK: across runs
 
 do {

@@ -53,6 +53,38 @@ enum Whisper {
     }
 }
 
+extension Whisper {
+    /// Whisper sometimes gets stuck and writes the same phrase again and again. Where a
+    /// phrase of up to 14 words comes four or more times running, keep the first and drop
+    /// the rest. Real speech repeats itself, but not like that.
+    static func withoutLoops(_ words: [SpokenWord]) -> [SpokenWord] {
+        func same(_ a: Int, _ b: Int, _ n: Int) -> Bool {
+            for k in 0..<n where words[a + k].text.lowercased() != words[b + k].text.lowercased() { return false }
+            return true
+        }
+        var out: [SpokenWord] = []
+        var i = 0
+        while i < words.count {
+            var skipped = false
+            for n in 1...14 where i + n * 4 <= words.count {
+                var reps = 1
+                while i + (reps + 1) * n <= words.count, same(i, i + reps * n, n) { reps += 1 }
+                if reps >= 4 {
+                    out.append(contentsOf: words[i..<(i + n)])
+                    i += reps * n
+                    skipped = true
+                    break
+                }
+            }
+            if !skipped {
+                out.append(words[i])
+                i += 1
+            }
+        }
+        return out
+    }
+}
+
 // MARK: - Words to slides
 
 /// One stay on a slide: where the audio was, and what was said.

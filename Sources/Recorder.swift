@@ -93,6 +93,7 @@ final class Transcriber: ObservableObject {
             let url = URL(fileURLWithPath: (chosen as NSString).expandingTildeInPath)
             return fm.fileExists(atPath: url.path) ? url : nil
         }
+        // (An old build fetched a voice-activity model into the same folder; it is not a Whisper model.)
         let found = candidates().filter { !$0.lastPathComponent.contains("silero") }
         return found.max { ((try? $0.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) < ((try? $1.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) }
     }
@@ -103,11 +104,6 @@ final class Transcriber: ObservableObject {
         return places.flatMap { (try? FileManager.default.contentsOfDirectory(at: $0, includingPropertiesForKeys: [.fileSizeKey])) ?? [] }
             .filter { $0.lastPathComponent.hasPrefix("ggml-") && $0.pathExtension == "bin" }
     }
-
-    /// The small voice-activity model, if it is installed. With it Whisper skips silence,
-    /// which stops it inventing words in a pause ("Thank you.") and keeps word times
-    /// honest after a long quiet stretch.
-    static var voiceModel: URL? { candidates().first { $0.lastPathComponent.contains("silero") } }
 
     static func ready(_ chosen: String) -> String? {
         if tool == nil { return "whisper-cli is not installed. Run: brew install whisper-cpp" }
@@ -144,17 +140,27 @@ final class Transcriber: ObservableObject {
         guard exec("/usr/bin/afconvert", ["-f", "WAVE", "-d", "LEI16@16000", "-c", "1", audio.path, wav.path]) == 0 else {
             return .failed("Could not read the audio file.")
         }
+        // Cut the long silences out first, keeping a map back to the true times. Whisper
+        // makes things up in a silence, and its own silence skipping loses track of time.
+        let tight = tmp.appendingPathComponent("tight.wav")
+        let map = Squeeze.wav(from: wav, to: tight)
         let out = tmp.appendingPathComponent("out")
         // The prompt nudges Whisper towards normal sentence case and punctuation.
         let prompt = "This is a rehearsal of a talk\(run.talkName.isEmpty ? "" : " called \(run.talkName)"). The speaker goes through the slides one at a time."
-        var args = ["-m", model.path, "-f", wav.path, "-l", language.isEmpty ? "en" : language,
-                    "-ojf", "-of", out.path, "-np", "-sns", "--prompt", prompt]
-        if let vad = voiceModel { args += ["--vad", "-vm", vad.path] }
-        let status = exec(tool, args)
+        let status = exec(tool, ["-m", model.path, "-f", (map == nil ? wav : tight).path, "-l", language.isEmpty ? "en" : language,
+                                 "-ojf", "-of", out.path, "-np", "-sns", "--prompt", prompt,
+                                 // Each stretch is transcribed without the text before it as
+                                 // context. With context, one repeated phrase can feed itself:
+                                 // 25 minutes of a practice run came out as a single sentence
+                                 // said over and over.
+                                 "-mc", "0"])
         guard status == 0, let data = try? Data(contentsOf: out.appendingPathExtension("json")) else {
             return .failed("whisper-cli failed (status \(status)).")
         }
-        let words = Whisper.words(from: data)
+        var words = Whisper.withoutLoops(Whisper.words(from: data))
+        if let map = map {
+            words = words.map { SpokenWord(t: map.original($0.t), end: map.original($0.end), text: $0.text) }
+        }
         let name = model.deletingPathExtension().lastPathComponent.replacingOccurrences(of: "ggml-", with: "")
         RunFolder.save(run, words: words, model: name)
         return .words(words.count)

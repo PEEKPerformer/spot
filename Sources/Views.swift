@@ -1032,7 +1032,7 @@ struct SetupTab: View {
                         .foregroundColor(missing == nil ? .green : .orange).font(.system(size: 18))
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Transcription").fontWeight(.medium)
-                        Note(missing ?? "Whisper runs on this Mac, with the model \(Transcriber.model(store.settings.whisperModel)?.lastPathComponent ?? "")\(Transcriber.voiceModel == nil ? "" : " and silence detection"). Nothing is sent anywhere.")
+                        Note(missing ?? "Whisper runs on this Mac, with the model \(Transcriber.model(store.settings.whisperModel)?.lastPathComponent ?? ""). Nothing is sent anywhere.")
                     }
                     Spacer()
                 }
