@@ -137,14 +137,18 @@ struct HUDView: View {
 
 final class HUD {
     private var panel: NSPanel?
-    private var placed: NSPoint?
+    private var host: NSHostingController<HUDView>?
+    private var home: NSScreen?
+    /// The panel's top-left corner, where it was last put (by Spot or by a drag).
+    private var corner: NSPoint?
 
     func show(on screen: NSScreen, session: Session, remote: Remote) {
-        if let p = panel { placed = p.frame.origin }
         panel?.orderOut(nil)
-        let host = NSHostingView(rootView: HUDView(session: session, remote: remote))
-        let size = host.fittingSize
-        let p = NSPanel(contentRect: NSRect(origin: .zero, size: size),
+        let host = NSHostingController(rootView: HUDView(session: session, remote: remote))
+        // Spot sizes the window itself (see `fit`). Left to SwiftUI, the window keeps its
+        // bottom edge and grows upwards, off the top of the screen.
+        host.sizingOptions = []
+        let p = NSPanel(contentRect: NSRect(origin: .zero, size: Self.measure(host)),
                         styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         p.isOpaque = false
         p.backgroundColor = .clear
@@ -156,22 +160,51 @@ final class HUD {
         p.isReleasedWhenClosed = false
         // Keep the clock out of screen sharing and recordings.
         if ProcessInfo.processInfo.environment["SPOT_HUD_CAPTURABLE"] == nil { p.sharingType = .none }
-        p.contentView = host
-        let f = screen.visibleFrame
-        // Stay where it was dragged to, as long as that is still on this screen.
-        if let o = placed, f.contains(NSPoint(x: o.x + 20, y: o.y + 20)) {
-            p.setFrameOrigin(o)
-        } else {
-            p.setFrameOrigin(NSPoint(x: f.maxX - size.width - 24, y: f.maxY - size.height - 24))
-        }
-        p.orderFrontRegardless()
+        host.view.autoresizingMask = [.width, .height]
+        p.contentView = host.view
+        // A corner remembered from another screen does not apply to this one.
+        if let c = corner, !screen.frame.insetBy(dx: -1, dy: -1).contains(NSPoint(x: c.x + 10, y: c.y - 10)) { corner = nil }
+        self.host = host
+        home = screen
         panel = p
+        lastSet = nil
+        fit()
+        p.orderFrontRegardless()
+    }
+
+    private var lastSet: NSRect?
+
+    /// The size the panel's content wants. Never nothing: a panel of no size cannot be seen
+    /// or dragged.
+    private static func measure(_ host: NSHostingController<HUDView>) -> NSSize {
+        let s = host.sizeThatFits(in: NSSize(width: 600, height: 2000))
+        return NSSize(width: max(ceil(s.width), 200), height: max(ceil(s.height), 80))
+    }
+
+    /// Size the panel to its content, holding its top-left corner where it is, and keep
+    /// all of it on the screen. The content changes height as lines come and go, so this
+    /// is called regularly while the panel is up.
+    func fit() {
+        guard let p = panel, let host = host else { return }
+        // If the frame is not what was last set, the panel has been dragged: follow it.
+        if let last = lastSet, p.frame != last { corner = NSPoint(x: p.frame.minX, y: p.frame.maxY) }
+        let size = Self.measure(host)
+        let middle = NSPoint(x: p.frame.midX, y: p.frame.midY)
+        let screen = (lastSet == nil ? nil : NSScreen.screens.first { $0.frame.contains(middle) }) ?? home ?? NSScreen.main
+        guard let area = screen?.visibleFrame else { return }
+        let want = corner ?? NSPoint(x: area.maxX - size.width - 24, y: area.maxY - 24)
+        let x = min(max(want.x, area.minX + 6), max(area.minX + 6, area.maxX - size.width - 6))
+        let top = max(min(want.y, area.maxY - 6), min(area.maxY - 6, area.minY + size.height + 6))
+        let frame = NSRect(x: x, y: top - size.height, width: size.width, height: size.height)
+        corner = NSPoint(x: x, y: top)
+        if p.frame != frame { p.setFrame(frame, display: true) }
+        lastSet = frame
     }
 
     func hide() {
-        if let p = panel { placed = p.frame.origin }
         panel?.orderOut(nil)
         panel = nil
+        host = nil
     }
 }
 

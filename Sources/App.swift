@@ -120,6 +120,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
             self.cursor.reassert()
             self.refresh()
             if self.session.active {
+                self.hud.fit()
                 let w = (self.session.armed || self.session.elapsed < 12) ? self.preflight() : []
                 if w != self.session.warnings { self.session.warnings = w }
             }
