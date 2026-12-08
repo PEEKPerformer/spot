@@ -208,6 +208,8 @@ struct Settings: Codable, Equatable {
     var recordAlways = false
     /// Transcribe a practice run as soon as it ends, instead of on request.
     var autoTranscribe = false
+    /// When transcribing, also tell the voices apart (needs the nemo-speech program).
+    var labelVoices = true
     /// Path of the Whisper model file. Empty means the largest one found.
     var whisperModel = ""
     var whisperLanguage = "en"

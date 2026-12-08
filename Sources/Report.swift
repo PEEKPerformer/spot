@@ -3,7 +3,8 @@
 // Each recorded run gets a folder under ~/Library/Application Support/Spot/Runs:
 //   audio.m4a        what the microphone heard, from the start of the session
 //   run.json         the run record: time per slide, the plan, when each slide came up
-//   transcript.json  every word with its time and slide (after transcription)
+//   transcript.json  every word with its time, its slide and, when the voices have been
+//                    told apart, who said it (after transcription)
 //   rehearsal.md     the same thing laid out to be read: a table of time per slide, then
 //                    what was said on each slide in order
 // Spot knows the second each slide changed, so a word's time is enough to say which slide
@@ -20,6 +21,8 @@ struct SpokenWord: Codable, Equatable {
     var t: Double
     var end: Double
     var text: String
+    /// "Presenter", "Voice 2" and so on, once the voices have been told apart (Speakers.swift).
+    var speaker: String? = nil
 }
 
 // MARK: - Whisper output
@@ -180,11 +183,19 @@ enum Report {
         let spoken = stays.filter { !$0.beforeClock && !$0.afterTalk }
         let discussion = stays.filter { $0.afterTalk }
         if let all = words {
-            let n = spoken.reduce(0) { $0 + $1.words.count }
+            // With the voices told apart, the counts are of the presenter's own words.
+            let voiced = Speakers.labelled(all)
+            let n = Speakers.own(spoken.flatMap { $0.words }).count
             md += "- Words: \(count(n))" + (run.duration >= 30 ? ", \(Int((Double(n) / run.duration * 60).rounded())) a minute overall" : "") + "\n"
-            md += "- Fillers: \(fillers(in: spoken.flatMap { $0.words })) (um, uh, er, ah, basically, you know, sort of, kind of, I mean). Whisper leaves out many of these, so read the count as a lower bound.\n"
+            md += "- Fillers: \(fillers(in: Speakers.own(spoken.flatMap { $0.words }))) (um, uh, er, ah, basically, you know, sort of, kind of, I mean). Whisper leaves out many of these, so read the count as a lower bound.\n"
             md += "- Transcript: \(model.isEmpty ? "Whisper" : "Whisper, model \(model)"), \(count(all.count)) words in all. Times below are minutes:seconds into audio.m4a.\n"
-            md += "- Whisper does not tell voices apart: if someone else spoke, their words are in here too.\n"
+            if voiced {
+                md += "- Voices: " + Speakers.counts(all).map { "\($0.name) \(count($0.words)) words" }.joined(separator: ", ")
+                    + ". The presenter is the voice that talks most during the talk; the others are numbered by how much they say. The word counts above and in the table are the presenter's.\n"
+                md += "- The voices are told apart by a model (\(Speakers.model)). It is reliable on long turns. On interjections of a word or two, and where one person stops and another starts, it is often wrong.\n"
+            } else {
+                md += "- Whisper does not tell voices apart: if someone else spoke, their words are in here too.\n"
+            }
             if run.talkEnd > 0 {
                 let n = discussion.reduce(0) { $0 + $1.words.count }
                 md += "- Feedback: \(mmss(max(0, run.wallDuration - run.talkEnd))) after the talk, \(count(n)) words. It is set out by slide at the end.\n"
@@ -211,7 +222,7 @@ enum Report {
                 }
             }
             if words != nil {
-                let said = spoken.filter { $0.position == i }.flatMap { $0.words }
+                let said = Speakers.own(spoken.filter { $0.position == i }.flatMap { $0.words })
                 row += " \(said.count) | \(secs >= 10 ? String(Int((Double(said.count) / secs * 60).rounded())) : "") | \(fillers(in: said)) |"
             }
             md += row + "\n"
@@ -252,7 +263,7 @@ enum Report {
                 if !first.beforeClock, first.position < run.planSeconds.count { detail += ", budget \(mmss(run.planSeconds[first.position]))" }
             }
             md += "\n### \(title) (\(detail))\n\n"
-            md += (said.isEmpty ? "*Nothing said.*" : said.map { $0.text }.joined(separator: " ")) + "\n"
+            md += (said.isEmpty ? "*Nothing said.*" : Speakers.script(said)) + "\n"
         }
         md += feedbackSection(discussion, unit: unit)
         return md
@@ -264,6 +275,7 @@ enum Report {
         var at: Double
         var seconds: Double
         var text: String
+        var words: [SpokenWord] = []
     }
 
     /// The discussion after the talk, as remarks per slide. People page through the deck to
@@ -282,14 +294,14 @@ enum Report {
             let said = carried + s.words
             if !said.isEmpty {
                 out.append(Remark(position: s.position, at: carriedFrom ?? s.from, seconds: s.to - (carriedFrom ?? s.from),
-                                  text: said.map { $0.text }.joined(separator: " ")))
+                                  text: said.map { $0.text }.joined(separator: " "), words: said))
             }
             carried = []
             carriedFrom = nil
         }
         if !carried.isEmpty, let last = discussion.last {
             out.append(Remark(position: last.position, at: carriedFrom ?? last.from, seconds: last.to - (carriedFrom ?? last.from),
-                              text: carried.map { $0.text }.joined(separator: " ")))
+                              text: carried.map { $0.text }.joined(separator: " "), words: carried))
         }
         return out
     }
@@ -305,7 +317,14 @@ enum Report {
         for p in slides {
             let here = all.filter { $0.position == p }
             md += "\n### \(unit) \(p + 1) (\(mmss(time(p))) of discussion)\n\n"
-            for r in here { md += "- \(mmss(r.at)): \(r.text)\n" }
+            for r in here {
+                if Speakers.labelled(r.words) {
+                    // One line for each voice in turn, with the time it starts.
+                    for line in Speakers.lines(r.words) { md += "- \(mmss(line.at)) **\(line.speaker ?? "Unknown"):** \(line.text)\n" }
+                } else {
+                    md += "- \(mmss(r.at)): \(r.text)\n"
+                }
+            }
         }
         return md
     }
@@ -338,17 +357,29 @@ enum RunFolder {
 
     private struct Saved: Codable {
         var model: String
+        /// The model that told the voices apart, when one did.
+        var voices: String?
         var words: [Entry]
         struct Entry: Codable {
             var t: Double, end: Double, text: String, slide: Int
             /// "before" the clock started, during the "talk", or in the "feedback" after it.
             var part: String
+            var speaker: String?
         }
+    }
+
+    /// Whether the voices in a run's transcript have been told apart. Reads only the start
+    /// of the file, so it is cheap enough to call while drawing a window.
+    static func voiced(_ folder: URL) -> Bool {
+        guard let handle = try? FileHandle(forReadingFrom: transcript(folder)) else { return false }
+        defer { try? handle.close() }
+        let head = (try? handle.read(upToCount: 400)) ?? Data()
+        return String(decoding: head, as: UTF8.self).contains("\"voices\" :")
     }
 
     static func words(_ folder: URL) -> (words: [SpokenWord], model: String)? {
         guard let data = try? Data(contentsOf: transcript(folder)), let saved = try? JSONDecoder().decode(Saved.self, from: data) else { return nil }
-        return (saved.words.map { SpokenWord(t: $0.t, end: $0.end, text: $0.text) }, saved.model)
+        return (saved.words.map { SpokenWord(t: $0.t, end: $0.end, text: $0.text, speaker: $0.speaker) }, saved.model)
     }
 
     /// Write run.json and rehearsal.md, and transcript.json when there are words.
@@ -362,9 +393,10 @@ enum RunFolder {
             let stays = Report.slices(run: run, words: w)
             let entries = stays.flatMap { s in
                 s.words.map { Saved.Entry(t: $0.t, end: $0.end, text: $0.text, slide: s.position + 1,
-                                          part: s.beforeClock ? "before" : s.afterTalk ? "feedback" : "talk") }
+                                          part: s.beforeClock ? "before" : s.afterTalk ? "feedback" : "talk", speaker: $0.speaker) }
             }
-            try? enc.encode(Saved(model: model, words: entries)).write(to: transcript(folder), options: .atomic)
+            try? enc.encode(Saved(model: model, voices: Speakers.labelled(w) ? Speakers.model : nil, words: entries))
+                .write(to: transcript(folder), options: .atomic)
         } else {
             known = self.words(folder)
         }

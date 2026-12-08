@@ -18,7 +18,8 @@ and draws its own pointer, zoom and ink over the slides.
   budget. Across runs of the same talk it shows which slides are long every time and which
   vary most.
 - **Recording.** Records what is said during a session. Whisper, running on the Mac, turns
-  the recording into a file that gives what was said on each slide.
+  the recording into a file that gives what was said on each slide. With a second model it
+  also says who said it, so the questions after a talk are not mixed up with the answers.
 - **Pointer.** Hold the top button for a laser dot, spotlight, ring, zoom lens or full-screen
   zoom. The pointer is drawn in an overlay, so the system cursor never moves. Three more
   styles are experimental: a frame that opens a box on part of the slide and covers the rest,
@@ -110,6 +111,7 @@ The same binary is a command line for the running app:
 ./spot record always          # record every session (on: today only, off)
 ./spot runs                   # list recorded runs
 ./spot transcribe             # transcribe the latest one
+./spot voices                 # tell the voices apart in a run that is already transcribed
 ./spot settings               # open the Settings window
 ./spot buzz 3                 # vibrate the remote
 ./spot sim pointer.down       # feed a fake button event, for testing
@@ -143,7 +145,7 @@ Each run gets a folder in `~/Library/Application Support/Spot/Runs`:
 | `audio.m4a` | The recording, from the start of the session |
 | `run.json` | Time per slide, the plan, and when each slide came up |
 | `rehearsal.md` | A table of time, budget, words and pace per slide, then what was said on each slide in order |
-| `transcript.json` | Every word with its time and slide |
+| `transcript.json` | Every word with its time, its slide and, when the voices are told apart, its speaker |
 
 The last two need a transcript. Transcription is a separate step: press Transcribe in the
 Review tab, run `spot transcribe`, or tick the option to do it after every practice run. It
@@ -170,20 +172,40 @@ Whisper's word times are good to a few tenths of a second, and it leaves out man
 
 ### Who said what
 
-Whisper does not tell voices apart. For a recording with several people, `diarize.py` labels
-the speakers. It runs pyannote's Community-1 model on the Mac and uses the word times Spot
-already has:
+Whisper does not tell voices apart. A second model does: NVIDIA's Nemotron 3 Diarization,
+run on the Mac by the `nemo-speech` program. It is optional. Install it once:
+
+```sh
+curl -fsSL https://github.com/NVIDIA/NeMo-Speech.cpp/raw/main/scripts/install.sh | sh
+```
+
+From then on every transcription also tells the voices apart (the Setup tab shows whether
+the program was found, and Settings > Presenting has the switch). It adds about 15 seconds
+for an hour of audio; the first use fetches a 100 MB model. For a run transcribed earlier,
+press Label Voices in the Review tab or run `spot voices`.
+
+The presenter is the voice that talks most while the talk's clock is running. The others are
+"Voice 2", "Voice 3" and so on, in order of how much they say; Spot does not put names to
+them. In `rehearsal.md`:
+
+- words, pace and fillers count the presenter's own words;
+- a slide where someone else spoke is set out as turns, each with its voice;
+- the feedback after the talk has one line per voice in turn, each with its time.
+
+The labels are a model's guess. Long turns are reliable. A reply of a word or two, and the
+point where one person stops and another starts, are often wrong. Spot keeps a stray word in
+the middle of a sentence with the rest of the sentence, where Whisper's punctuation shows
+where sentences end.
+
+`diarize.py` is a second opinion with a different model (pyannote Community-1). It is much
+slower and needs a Hugging Face account:
 
 ```sh
 uv run --python 3.12 --with 'pyannote.audio>=4.0.4' --with soundfile diarize.py "<run folder>"
 ```
 
-It writes `speakers.md` (the conversation turn by turn, with the slide that was up) and
-`speakers.json` into the run folder. The presenter is the voice that talks most during the
-talk; the other voices are numbered. Treat the labels as a guess on short interjections.
-The model is gated: accept its terms once at
-https://huggingface.co/pyannote/speaker-diarization-community-1 and sign in with
-`huggingface-cli login`. Transcribe the run first.
+It writes `speakers.md` and `speakers.json` next to Spot's own files and changes neither.
+On two recordings the two models agreed on 97% and 91% of the words.
 
 ## How it shares the remote with Logi Options+
 
@@ -213,10 +235,11 @@ remote.
 | `Sources/Figma.swift` | Reads the slide number, deck and sections from Figma through the accessibility tree |
 | `Sources/Session.swift` | The clock, the pacing plan, buzz cues |
 | `Sources/Focus.swift` | Do Not Disturb through the Shortcuts app |
-| `Sources/Recorder.swift` | Microphone recording, and running Whisper |
+| `Sources/Recorder.swift` | Microphone recording, and running Whisper and nemo-speech |
 | `Sources/Report.swift` | Words to slides, the readable notes, trends across runs |
+| `Sources/Speakers.swift` | Words to voices |
 | `Tests/main.swift` | Tests for the pacing logic |
-| `diarize.py` | Speaker labels for a recording (Python, pyannote) |
+| `diarize.py` | A second opinion on who is speaking (Python, pyannote) |
 | `Sources/Overlay.swift` | Pointer styles, zoom, ink, blackout, screen capture |
 | `Sources/Panels.swift` | Finds the figure or text block under the pointer |
 | `Sources/Views.swift` | Clock panel, Settings window and run review (SwiftUI) |

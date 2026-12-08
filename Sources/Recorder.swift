@@ -2,7 +2,8 @@
 //
 // Recording uses the default microphone and writes a small AAC file. Transcription is a
 // separate, optional step: it runs whisper.cpp (`whisper-cli`, from Homebrew) on the Mac,
-// so nothing leaves the machine.
+// so nothing leaves the machine. When NVIDIA's `nemo-speech` is installed as well, the
+// voices are told apart in the same step (Speakers.swift), also on the Mac.
 
 import AVFoundation
 import Combine
@@ -69,14 +70,68 @@ final class Recorder: NSObject, ObservableObject {
     }
 }
 
+/// Run a program and wait for it, with nothing on its input and its output thrown away.
+private func launch(_ path: String, _ args: [String]) -> Int32 {
+    let p = Process()
+    p.executableURL = URL(fileURLWithPath: path)
+    p.arguments = args
+    p.standardInput = FileHandle.nullDevice
+    p.standardOutput = FileHandle.nullDevice
+    p.standardError = FileHandle.nullDevice
+    do { try p.run() } catch { return -1 }
+    while p.isRunning { usleep(100_000) }
+    return p.terminationStatus
+}
+
+/// 16 kHz mono WAV, which both whisper.cpp and nemo-speech want.
+private func wave(from audio: URL, to wav: URL) -> Bool {
+    launch("/usr/bin/afconvert", ["-f", "WAVE", "-d", "LEI16@16000", "-c", "1", audio.path, wav.path]) == 0
+}
+
+/// Telling the voices in a recording apart, with NVIDIA's Nemotron 3 Diarization. The
+/// `nemo-speech` program fetches the model (about 100 MB) the first time it is used; an
+/// hour of audio takes about 15 seconds.
+enum Diarizer {
+    static let install = "curl -fsSL https://github.com/NVIDIA/NeMo-Speech.cpp/raw/main/scripts/install.sh | sh"
+
+    static var tool: String? {
+        [homeDir.appendingPathComponent(".local/bin/nemo-speech").path,
+         homeDir.appendingPathComponent("Library/Application Support/NeMoSpeech/bin/nemo-speech").path,
+         "/opt/homebrew/bin/nemo-speech", "/usr/local/bin/nemo-speech"].first { FileManager.default.isExecutableFile(atPath: $0) }
+    }
+
+    /// Who is talking when, in a 16 kHz WAV. Nil when the program is missing or fails.
+    static func turns(wav: URL, scratch: URL) -> [VoiceTurn]? {
+        guard let tool = tool else { return nil }
+        let out = scratch.appendingPathComponent("voices.json")
+        // "v3-offline" listens with half a minute of context at a time, which is the
+        // setting for a finished recording as opposed to a live one.
+        guard launch(tool, ["diarize", wav.path, "--preset", "v3-offline", "--format", "json", "-o", out.path, "--force", "--quiet"]) == 0,
+              let data = try? Data(contentsOf: out) else { return nil }
+        let turns = Speakers.turns(from: data)
+        return turns.isEmpty ? nil : turns
+    }
+
+    /// The stretch of the audio in which the talk's clock was running.
+    static func talk(_ run: RunRecord) -> ClosedRange<Double>? {
+        guard run.clockStart >= 0 else { return nil }
+        let from = max(0, run.clockStart - run.audioOffset)
+        let to = (run.talkEnd > 0 ? run.talkEnd : run.wallDuration) - run.audioOffset
+        return to > from ? from...to : nil
+    }
+}
+
 final class Transcriber: ObservableObject {
     enum Outcome {
-        case words(Int)
+        /// How many words, and how many voices they were given to (0 when not told apart).
+        case words(Int, voices: Int)
         case failed(String)
     }
 
     /// The folder being transcribed now, if any.
     @Published private(set) var busy: String?
+    /// Whether the work in hand is only telling the voices apart.
+    private(set) var labelling = false
     @Published private(set) var problem = ""
     /// Bumped whenever a transcript lands, so views look at the files again.
     @Published private(set) var finished = 0
@@ -111,21 +166,9 @@ final class Transcriber: ObservableObject {
         return nil
     }
 
-    private static func exec(_ path: String, _ args: [String]) -> Int32 {
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: path)
-        p.arguments = args
-        p.standardInput = FileHandle.nullDevice
-        p.standardOutput = FileHandle.nullDevice
-        p.standardError = FileHandle.nullDevice
-        do { try p.run() } catch { return -1 }
-        while p.isRunning { usleep(100_000) }
-        return p.terminationStatus
-    }
-
     /// Transcribe the audio in a run folder and rewrite its files. Blocks until done, so
     /// call it off the main thread (or from the command line). Returns the word count.
-    static func transcribe(_ folder: URL, model chosen: String, language: String) -> Outcome {
+    static func transcribe(_ folder: URL, model chosen: String, language: String, voices: Bool = true) -> Outcome {
         if let missing = ready(chosen) { return .failed(missing) }
         guard let tool = tool, let model = model(chosen) else { return .failed("Whisper is not set up.") }
         let audio = RunFolder.audio(folder)
@@ -137,9 +180,7 @@ final class Transcriber: ObservableObject {
         defer { try? FileManager.default.removeItem(at: tmp) }
         // whisper.cpp wants 16 kHz mono WAV.
         let wav = tmp.appendingPathComponent("audio.wav")
-        guard exec("/usr/bin/afconvert", ["-f", "WAVE", "-d", "LEI16@16000", "-c", "1", audio.path, wav.path]) == 0 else {
-            return .failed("Could not read the audio file.")
-        }
+        guard wave(from: audio, to: wav) else { return .failed("Could not read the audio file.") }
         // Cut the long silences out first, keeping a map back to the true times. Whisper
         // makes things up in a silence, and its own silence skipping loses track of time.
         let tight = tmp.appendingPathComponent("tight.wav")
@@ -147,7 +188,7 @@ final class Transcriber: ObservableObject {
         let out = tmp.appendingPathComponent("out")
         // The prompt nudges Whisper towards normal sentence case and punctuation.
         let prompt = "This is a rehearsal of a talk\(run.talkName.isEmpty ? "" : " called \(run.talkName)"). The speaker goes through the slides one at a time."
-        let status = exec(tool, ["-m", model.path, "-f", (map == nil ? wav : tight).path, "-l", language.isEmpty ? "en" : language,
+        let status = launch(tool, ["-m", model.path, "-f", (map == nil ? wav : tight).path, "-l", language.isEmpty ? "en" : language,
                                  "-ojf", "-of", out.path, "-np", "-sns", "--prompt", prompt,
                                  // Each stretch is transcribed without the text before it as
                                  // context. With context, one repeated phrase can feed itself:
@@ -161,24 +202,52 @@ final class Transcriber: ObservableObject {
         if let map = map {
             words = words.map { SpokenWord(t: map.original($0.t), end: map.original($0.end), text: $0.text) }
         }
+        // The voices are heard in the whole recording, not the tightened one: its times
+        // are the true ones already.
+        if voices, let turns = Diarizer.turns(wav: wav, scratch: tmp) {
+            words = Speakers.label(words, turns: turns, talk: Diarizer.talk(run))
+        }
         let name = model.deletingPathExtension().lastPathComponent.replacingOccurrences(of: "ggml-", with: "")
         RunFolder.save(run, words: words, model: name)
-        return .words(words.count)
+        return .words(words.count, voices: Speakers.counts(words).count)
     }
 
-    /// The same, in the background, for the app.
-    func start(_ folder: URL, settings: Settings) {
+    /// Tell the voices apart in a run that is already transcribed, without running Whisper
+    /// again. Blocks until done.
+    static func label(_ folder: URL) -> Outcome {
+        guard Diarizer.tool != nil else { return .failed("nemo-speech is not installed. Run: \(Diarizer.install)") }
+        guard let run = RunFolder.load(folder) else { return .failed("This folder has no run.json.") }
+        guard let known = RunFolder.words(folder) else { return .failed("Transcribe this run first.") }
+        let audio = RunFolder.audio(folder)
+        guard FileManager.default.fileExists(atPath: audio.path) else { return .failed("This run has no audio.") }
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("spot-voices-\(UUID().uuidString)")
+        try? FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        let wav = tmp.appendingPathComponent("audio.wav")
+        guard wave(from: audio, to: wav) else { return .failed("Could not read the audio file.") }
+        guard let turns = Diarizer.turns(wav: wav, scratch: tmp) else { return .failed("nemo-speech could not tell the voices apart.") }
+        let words = Speakers.label(known.words, turns: turns, talk: Diarizer.talk(run))
+        RunFolder.save(run, words: words, model: known.model)
+        return .words(words.count, voices: Speakers.counts(words).count)
+    }
+
+    /// The same, in the background, for the app. With `voicesOnly`, the words are kept as
+    /// they are and only the voices are told apart.
+    func start(_ folder: URL, settings: Settings, voicesOnly: Bool = false) {
         guard busy == nil else { return }
         busy = folder.path
+        labelling = voicesOnly
         problem = ""
         DispatchQueue.global(qos: .userInitiated).async {
             let began = Date()
-            let result = Self.transcribe(folder, model: settings.whisperModel, language: settings.whisperLanguage)
+            let result = voicesOnly ? Self.label(folder)
+                : Self.transcribe(folder, model: settings.whisperModel, language: settings.whisperLanguage, voices: settings.labelVoices)
             DispatchQueue.main.async {
                 self.busy = nil
                 switch result {
-                case .words(let n):
-                    log(String(format: "transcribed %@: %d words in %.0f s", folder.lastPathComponent, n, Date().timeIntervalSince(began)))
+                case .words(let n, let voices):
+                    log(String(format: "%@ %@: %d words, %d voices, in %.0f s", voicesOnly ? "labelled" : "transcribed",
+                               folder.lastPathComponent, n, voices, Date().timeIntervalSince(began)))
                 case .failed(let why):
                     self.problem = why
                     log("transcription failed: \(why)")

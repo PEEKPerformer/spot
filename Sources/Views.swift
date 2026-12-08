@@ -652,14 +652,19 @@ struct RunDetail: View {
         let audio = RunFolder.hasAudio(run)
         let working = transcriber.busy == folder.path
         let missing = Transcriber.ready(store.settings.whisperModel)
+        let voiced = done && RunFolder.voiced(folder)
         return VStack(alignment: .leading, spacing: 4) {
             HStack {
                 if working {
                     ProgressView().controlSize(.small)
-                    Text("Transcribing…")
+                    Text(transcriber.labelling ? "Telling the voices apart…" : "Transcribing…")
                 } else if audio {
                     Button(done ? "Transcribe Again" : "Transcribe") { transcriber.start(folder, settings: store.settings) }
                         .disabled(transcriber.busy != nil || missing != nil)
+                    if done && !voiced && Diarizer.tool != nil {
+                        Button("Label Voices") { transcriber.start(folder, settings: store.settings, voicesOnly: true) }
+                            .disabled(transcriber.busy != nil)
+                    }
                 }
                 Button("Open Notes") { NSWorkspace.shared.open(RunFolder.notes(folder)) }
                 Button("Show Folder") { NSWorkspace.shared.activateFileViewerSelecting([folder]) }
@@ -670,6 +675,7 @@ struct RunDetail: View {
                 Note(missing, color: .orange)
             } else {
                 Note(!audio ? "Timings saved; no audio was recorded."
+                     : voiced ? "Transcribed, with the voices told apart. The notes give what was said on each slide, and by whom."
                      : done ? "Transcribed. The notes give what was said on each slide."
                      : "Audio recorded. Transcribing runs Whisper on this Mac and can take a minute or two.")
             }
@@ -933,6 +939,8 @@ struct SessionTab: View {
                 .disabled(!store.settings.practice)
             Toggle("Transcribe each recording when the session ends", isOn: $store.settings.autoTranscribe)
                 .disabled(!store.settings.practice)
+            Toggle("Tell the voices apart when transcribing", isOn: $store.settings.labelVoices)
+                .disabled(Diarizer.tool == nil)
             Note("Each session is recorded from the microphone and saved with its slide timings, and the Review tab can turn it into what was said on each slide. Unless it is kept on, recording switches itself off the next day. The microphone hears everyone in the room and anyone on a call's speakers.")
             Divider().padding(.vertical, 4)
             Toggle("Start and stop with Figma's present mode", isOn: $store.settings.autoSession)
@@ -1040,6 +1048,17 @@ struct SetupTab: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Transcription").fontWeight(.medium)
                         Note(missing ?? "Whisper runs on this Mac, with the model \(Transcriber.model(store.settings.whisperModel)?.lastPathComponent ?? ""). Nothing is sent anywhere.")
+                    }
+                    Spacer()
+                }
+                HStack(alignment: .top, spacing: 10) {
+                    let have = Diarizer.tool != nil
+                    Image(systemName: have ? "checkmark.circle.fill" : "circle.dashed")
+                        .foregroundColor(have ? .green : .secondary).font(.system(size: 18))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Voices").fontWeight(.medium)
+                        Note(have ? "A transcript also says who is speaking: you, and each other voice by number. NVIDIA's nemo-speech does it on this Mac."
+                             : "Optional. With NVIDIA's nemo-speech installed, a transcript also says who is speaking. In Terminal: \(Diarizer.install)")
                     }
                     Spacer()
                 }

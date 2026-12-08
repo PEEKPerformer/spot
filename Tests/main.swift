@@ -387,6 +387,80 @@ do {
     check(!md.components(separatedBy: "## Feedback")[0].contains("Bigger font"), "feedback is kept out of the talk's own transcript")
 }
 
+// MARK: who is speaking
+
+do {
+    let json = #"{"file": "a.wav", "segments": [{"start": 60.0, "end": 70.0, "speaker": 0}, {"start": 0.0, "end": 12.0, "speaker": 2}, {"start": 10.0, "end": 50.0, "speaker": 1}, {"start": 50.5, "end": 58.0, "speaker": 0}, {"start": 58.2, "end": 59.0, "speaker": 3}, {"start": 5, "end": 5, "speaker": 9}]}"#
+    let turns = Speakers.turns(from: json.data(using: .utf8)!)
+    check(turns.count == 5 && turns.map { $0.voice } == [2, 1, 0, 3, 0], "turns are read from nemo-speech's output, in order of time, and empty ones are dropped")
+
+    // Voice 2 chats before the talk, voice 1 gives the talk, voice 0 has most to say afterwards.
+    let words = [word(1, "Ready?"), word(11.8, "Welcome."), word(20, "First"), word(30, "point."), word(51, "Why"), word(52, "that"),
+                 word(53, "figure"), word(54, "there?"), word(58.4, "Yes."), word(59.1, "Hmm."), word(61, "And"), word(62, "why"), word(63, "blue?")]
+    let named = Speakers.label(words, turns: turns, talk: 10...50)
+    check(named.map { $0.speaker ?? "" } == ["Voice 4", "Presenter", "Presenter", "Presenter", "Voice 2", "Voice 2", "Voice 2", "Voice 2", "Voice 3",
+                                               "Voice 3", "Voice 2", "Voice 2", "Voice 2"],
+          "the presenter is the voice of the talk, not the one who says most, and a word between turns goes to the nearest")
+    check(Speakers.counts(named).map { $0.name } == ["Presenter", "Voice 2", "Voice 3", "Voice 4"] && Speakers.counts(named)[1].words == 7,
+          "voices are listed presenter first, then by how much they say")
+    check(Speakers.label(words, turns: turns, talk: nil).first { $0.t == 51 }?.speaker == "Presenter", "with no talk, the voice that says most leads")
+    check(Speakers.label(words, turns: [], talk: nil) == words, "no turns, no labels")
+    check(Speakers.lines(named).map { $0.text } == ["Ready?", "Welcome. First point.", "Why that figure there?", "Yes. Hmm.", "And why blue?"]
+          && near(Speakers.lines(named)[2].at, 51), "words are gathered into one line per voice in turn")
+    check(Speakers.script(Array(named[1...3])) == "Welcome. First point.", "a passage that is all the presenter stays plain text")
+    check(Speakers.script(Array(named[0...1])) == "**Voice 4:** Ready?\n\n**Presenter:** Welcome.", "a passage with another voice names each one")
+}
+
+do {
+    // One person talks from 0 to 20 s. The model hears a listener for a moment at 4 s, in
+    // the middle of a sentence, and again at 10 s, after a full stop.
+    let turns = [VoiceTurn(start: 0, end: 3.9, voice: 0), VoiceTurn(start: 3.9, end: 4.4, voice: 1), VoiceTurn(start: 4.4, end: 9.9, voice: 0),
+                 VoiceTurn(start: 9.9, end: 10.4, voice: 1), VoiceTurn(start: 10.4, end: 20, voice: 0)]
+    let words = [word(1, "You"), word(2, "need"), word(3, "to"), word(4, "pick"), word(5, "a"), word(6, "storyline."),
+                 word(10, "Okay."), word(11, "And"), word(12, "sequence"), word(13, "them.")]
+    let named = Speakers.label(words, turns: turns, talk: nil)
+    check(named[3].speaker == "Presenter", "a word in the middle of a sentence stays with the sentence")
+    check(named[6].speaker == "Voice 2" && named[7].speaker == "Presenter", "a word after a full stop can be someone else's")
+    // The same sounds, written by Whisper with no punctuation: nothing says where sentences end.
+    let bare = words.map { w -> SpokenWord in var w = w; w.text = w.text.lowercased().trimmingCharacters(in: .punctuationCharacters); return w }
+    check(Speakers.label(bare, turns: turns, talk: nil)[3].speaker == "Voice 2", "without punctuation to go by, the model's turns are taken as they are")
+}
+
+do {
+    var run = RunRecord()
+    run.positionsAreSlides = true
+    run.events = [RunEvent(t: 0, position: 0), RunEvent(t: 30, position: 1), RunEvent(t: 90, position: 1)]
+    run.clockStart = 0
+    run.talkEnd = 50
+    run.wallDuration = 120
+    run.duration = 50
+    run.slideSeconds = [30, 20]
+    func said(_ t: Double, _ text: String, _ who: String = "Presenter") -> SpokenWord { SpokenWord(t: t, end: t + 0.3, text: text, speaker: who) }
+    let words = [said(5, "Intro."), said(12, "Louder!", "Voice 2"), said(13, "Sorry."), said(35, "Method."),
+                 said(55, "Any", "Presenter"), said(56, "questions?", "Presenter"), said(60, "Cut", "Voice 2"), said(61, "this.", "Voice 2"), said(62, "Okay.", "Presenter")]
+    let md = Report.markdown(run: run, words: words)
+    check(md.contains("- Voices: Presenter 6 words, Voice 2 3 words."), "the notes say how much each voice spoke")
+    check(md.contains("- Words: 3,") && md.contains("| 1 | 0:30 | 2 |"), "words and pace count the presenter's own words, not the room's")
+    check(md.contains("**Presenter:** Intro.\n\n**Voice 2:** Louder!\n\n**Presenter:** Sorry."), "an interruption during the talk is shown as turns")
+    check(md.contains("\n\nMethod.\n"), "a slide where only the presenter speaks reads as before")
+    check(md.contains("- 0:55 **Presenter:** Any questions?\n- 1:00 **Voice 2:** Cut this.\n- 1:02 **Presenter:** Okay."), "the feedback is set out one voice at a time, each with its time")
+    check(!md.contains("does not tell voices apart"), "the warning about voices goes when they are told apart")
+
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent("spot-test-\(UUID().uuidString)")
+    try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    run.folder = folder.path
+    RunFolder.save(run, words: words.map { SpokenWord(t: $0.t, end: $0.end, text: $0.text) }, model: "test")
+    check(!RunFolder.voiced(folder) && RunFolder.words(folder)?.words.first?.speaker == nil, "a plain transcript is not marked as having voices")
+    RunFolder.save(run, words: words, model: "test")
+    check(RunFolder.voiced(folder) && RunFolder.words(folder)?.words.map { $0.speaker ?? "" }.prefix(3) == ["Presenter", "Voice 2", "Presenter"],
+          "voices are kept in the transcript file and read back")
+    var voices = words
+    voices[0].text = "\"voices\""
+    RunFolder.save(run, words: voices.map { SpokenWord(t: $0.t, end: $0.end, text: $0.text) }, model: "test")
+    check(!RunFolder.voiced(folder), "a word that happens to be \"voices\" does not mark the transcript")
+}
+
 // MARK: panels on a slide
 
 /// A mask drawn from rows of text: "#" is content, anything else background.
