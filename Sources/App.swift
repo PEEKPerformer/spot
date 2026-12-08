@@ -881,6 +881,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
 
     func testBuzz() { remote.buzz(.long) }
     func testTaps() { remote.buzz(.minutes(27 * 60)) }
+    func testNudge() { remote.buzz(.behind) }
 
     /// Draw a figure of eight with the pointer so a setting can be judged without the remote.
     func demoPointer() {
@@ -1088,6 +1089,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
         case "demo": demoPointer()
         case "feedback": toggleFeedback()
         case "timecheck": timeCheck()
+        case "nudge": testNudge()
         case "jump": if parts.count > 1, let n = Int(parts[1]) { jump(to: n) }
         case "reseat": reseatItem()
         case "menu": popUpMenu()

@@ -1,15 +1,16 @@
 # Spot
 
 A menu-bar app for macOS that replaces Logi Options+ for the Logitech Spotlight presentation
-remote. It paces a talk against the slide you are on, buzzes the remote when you fall behind,
+remote. It paces a talk against the slide you are on, taps the remote when you fall behind,
 and draws its own pointer, zoom and ink over the slides.
 
 ## What it does
 
 - **Pacing.** Spot reads the current slide number from the Figma desktop app. Give a talk a
   length and a last slide, or sections with their own minutes, and the clock panel shows how
-  far ahead or behind you are and how long the current slide has left. The remote buzzes when
-  you fall behind, and again at the minutes-left marks you choose.
+  far ahead or behind you are and how long the current slide has left. If you reach a
+  slide late, the remote gives two soft taps as you press Next, never in the middle of a
+  slide. At the minutes-left marks you choose it taps out the minutes left.
 - **Automatic sessions.** Presenting a deck in Figma starts a session. Leaving present mode
   ends it. A talk linked to a deck is picked when you present that deck.
 - **Feedback.** When the talk ends, its clock stops and the session carries on through the

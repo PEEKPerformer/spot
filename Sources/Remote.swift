@@ -202,6 +202,9 @@ struct Buzz {
 
     /// Time is up, said softly: one drawn-out tap.
     static let over = Buzz(pulses: [], millis: [900])
+
+    /// Behind pace, said softly: two quick taps.
+    static let behind = Buzz(pulses: [], millis: [one, one])
 }
 
 final class Remote: ObservableObject {

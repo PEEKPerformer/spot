@@ -158,7 +158,7 @@ case "jump":
     guard args.count == 2, Int(args[1]) != nil else { fail("usage: spot jump <slide number>") }
     tell("jump \(args[1])")
 
-case "demo", "quit", "where", "reseat", "menu", "feedback", "timecheck":
+case "demo", "quit", "where", "reseat", "menu", "feedback", "timecheck", "nudge":
     tell(args[0])
 
 case "sim":

@@ -216,6 +216,7 @@ protocol AppActions: AnyObject {
     func stopSession()
     func testBuzz()
     func testTaps()
+    func testNudge()
     func demoPointer()
 }
 
@@ -415,13 +416,13 @@ struct TalkEditor: View {
             Row("Buzz, minutes left") {
                 VStack(alignment: .leading, spacing: 4) {
                     TextField("", text: cues).frame(width: 140)
-                    Note("One long buzz at each of these, three long buzzes when time is up.")
+                    Note("Soft taps that give the minutes left: a long one for each 10, a medium one for 5, a short one for each minute. One drawn-out tap when time is up.")
                 }
             }
             Row("Nudge") {
                 VStack(alignment: .leading, spacing: 4) {
-                    Stepper("when \(Int(talk.nudgeSeconds)) s behind", value: $talk.nudgeSeconds, in: 0...120, step: 5)
-                    Note(talk.nudgeSeconds > 0 ? "Two short buzzes at that point, three each time the lag doubles." : "Pace nudges are off.")
+                    Stepper(talk.nudgeSeconds > 0 ? "when \(Int(talk.nudgeSeconds)) s behind" : "off", value: $talk.nudgeSeconds, in: 0...120, step: 5)
+                    Note(talk.nudgeSeconds > 0 ? "Two soft taps as you press Next, if you reach the new slide that late. Never in the middle of a slide, and at most once every two minutes." : "Pace nudges are off.")
                 }
             }
             Divider()
@@ -1084,19 +1085,21 @@ struct SetupTab: View {
                     Button("Test Buzz") { actions?.testBuzz() }.disabled(!remote.connected)
                 }
                 HStack {
-                    Text("Time-check taps")
+                    Text("Soft taps")
                     Slider(value: $store.settings.tapStrength, in: 20...160).frame(width: 260)
                     Button("Test (25 min)") { actions?.testTaps() }.disabled(!remote.connected)
+                    Button("Test (running late)") { actions?.testNudge() }.disabled(!remote.connected)
                 }
                 Divider()
                 Text("Buzz guide").font(.headline)
                 Text("""
+                     Buzzes, at things you do yourself:
                      1 short: clock started, cursor hidden
-                     2 short: behind pace, clock paused, cursor shown
-                     3 short: well behind pace
-                     1 long: a time cue (minutes left)
-                     3 long: time is up
-                     Time check, in soft taps: a long one for each 10 minutes left, a medium one for 5, a short one for each minute. Above 10 minutes it rounds to the nearest 5. One drawn-out tap: time is up
+                     2 short: clock paused, talk ended, cursor shown
+                     Soft taps, from the clock:
+                     2 quick taps as you press Next: you reached this slide late
+                     Minutes left, at each time cue and on a time check: a long tap for each 10, a medium one for 5, a short one for each minute. Above 10 minutes it rounds to the nearest 5
+                     1 drawn-out tap: time is up
                      """)
                     .font(.system(size: 12)).foregroundColor(.secondary)
             }

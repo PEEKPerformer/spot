@@ -27,12 +27,14 @@ final class FakeClock {
 final class Rig {
     let clock = FakeClock()
     let session: Session
-    var buzzes: [[UInt8]] = []
+    /// Soft taps are recorded as their lengths in milliseconds, ordinary buzzes as -1 for
+    /// each short pulse and -4 for each long one.
+    var buzzes: [[Int]] = []
 
     init(_ talk: Talk?, mode: Session.Mode = .presenting, armed: Bool = false) {
         let c = clock
         session = Session(now: { c.t })
-        session.onBuzz = { [unowned self] in self.buzzes.append($0.pulses) }
+        session.onBuzz = { [unowned self] in self.buzzes.append($0.millis ?? $0.pulses.map { -Int($0) - 1 }) }
         session.start(mode, talk: talk, armed: armed)
         buzzes = []                    // drop the "clock started" tick
     }
@@ -43,7 +45,7 @@ final class Rig {
         session.tick()
     }
 
-    func take() -> [[UInt8]] {
+    func take() -> [[Int]] {
         defer { buzzes = [] }
         return buzzes
     }
@@ -58,7 +60,7 @@ func evenTalk(slides: Int, minutes: Double, nudge: Double = 15, cues: [Double] =
     return t
 }
 
-let short: [UInt8] = [0, 0], triple: [UInt8] = [0, 0, 0], long: [UInt8] = [3], timeUp: [UInt8] = [3, 3, 3]
+let short = [-1, -1], behind = [60, 60], timeUp = [900]
 
 // MARK: even pace from the slide number
 
@@ -107,31 +109,51 @@ do {
 // MARK: nudges
 
 do {
+    // Ten slides, a minute each. A nudge is two soft taps, given only on arriving at a slide.
     let r = Rig(evenTalk(slides: 10, minutes: 10, nudge: 15))
     r.session.setSlide(1, total: 10)
-    r.at(74)
-    check(r.take().isEmpty, "no nudge at 14 s behind")
-    r.at(75)
-    check(r.take() == [short], "two short buzzes at the threshold")
-    r.at(89)
-    check(r.take().isEmpty, "no repeat until the lag doubles")
-    r.at(90)
-    check(r.take() == [triple], "three short buzzes at twice the threshold")
-    r.at(119)
-    check(r.take().isEmpty, "quiet between doublings")
-    r.at(120)
-    check(r.take() == [triple], "three again at four times the threshold")
-    r.at(150)
-    r.session.setSlide(2, total: 10)          // now 30 s behind instead of 90
-    r.at(179)
-    check(r.take().isEmpty, "moving on does not buzz, and resets the bar to the new lag")
-    r.at(180)
-    check(r.take() == [triple], "falling further behind after moving on buzzes again")
-    r.session.setSlide(4, total: 10)          // back on pace
-    r.at(254)
-    check(r.take().isEmpty, "back on pace is quiet")
-    r.at(255)
-    check(r.take() == [short], "and the threshold applies afresh")
+    r.at(200)
+    check(r.take().isEmpty && near(r.session.pace, 140), "nothing buzzes in the middle of a slide, however late it is running")
+    let q = Rig(evenTalk(slides: 10, minutes: 10, nudge: 15))
+    q.session.setSlide(1, total: 10)
+    q.at(74)
+    q.session.setSlide(2, total: 10)
+    check(q.take().isEmpty, "arriving 14 s late is quiet")
+    q.at(140)
+    check(q.take().isEmpty, "and so is the time on the slide")
+    q.session.setSlide(3, total: 10)          // 20 s late
+    check(q.take() == [behind], "arriving past the threshold gives two soft taps, at the press of Next")
+    q.at(205)
+    q.session.setSlide(4, total: 10)          // 25 s late
+    check(q.take().isEmpty, "no repeat while the lag has not doubled")
+    q.at(275)
+    q.session.setSlide(5, total: 10)          // 35 s late, more than double the threshold
+    check(q.take() == [behind], "falling twice as far behind is said again")
+    q.at(360)
+    q.session.setSlide(6, total: 10)          // 60 s late, but only 85 s after the last nudge
+    check(q.take().isEmpty, "never twice within two minutes")
+    q.at(362)
+    q.session.setSlide(5, total: 10)
+    q.at(364)
+    q.session.setSlide(6, total: 10)
+    check(q.take().isEmpty, "going back and forth over slides already seen says nothing")
+    q.at(425)
+    q.session.setSlide(7, total: 10)          // 65 s late
+    check(q.take() == [behind], "still further behind, and two minutes on, it is said once more")
+    q.at(426)
+    q.session.setSlide(8, total: 10)          // skipped through a slide: now only 6 s late
+    check(q.take().isEmpty, "catching up is quiet")
+    q.at(560)
+    q.session.setSlide(9, total: 10)          // 80 s late
+    check(q.take() == [behind], "after catching up, the threshold applies afresh")
+}
+
+do {
+    let r = Rig(evenTalk(slides: 10, minutes: 10, nudge: 0))
+    r.session.setSlide(1, total: 10)
+    r.at(200)
+    r.session.setSlide(2, total: 10)
+    check(r.take().isEmpty, "with the nudge set to 0 there are none")
 }
 
 do {
@@ -150,13 +172,13 @@ do {
     r.at(179)
     check(r.take().isEmpty, "no cue before two minutes left")
     r.at(180)
-    check(r.take() == [long], "one long buzz at two minutes left")
+    check(r.take() == [[60, 60]], "soft taps at two minutes left: one short tap a minute")
     r.at(200)
     check(r.take().isEmpty, "a cue fires once")
     r.at(240)
-    check(r.take() == [long], "one long buzz at one minute left")
+    check(r.take() == [[60]], "one short tap at one minute left")
     r.at(300)
-    check(r.take() == [timeUp], "three long buzzes when time is up")
+    check(r.take() == [timeUp], "one drawn-out soft tap when time is up")
     r.at(400)
     check(r.take().isEmpty, "time up fires once")
 }

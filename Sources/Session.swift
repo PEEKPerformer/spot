@@ -60,6 +60,8 @@ final class Session: ObservableObject {
     private var firedCues = Set<Double>()
     private var timeUpFired = false
     private var nudgeLevel = 0
+    private var nudgedAt = -Double.infinity     // the talk clock at the last pace nudge
+    private var furthest = -1                   // the last position a nudge was considered for
     private var timer: Timer?
 
     init(now: @escaping () -> Date = { Date() }) {
@@ -122,7 +124,7 @@ final class Session: ObservableObject {
         self.talk = talk
         banked = 0; resumed = nil; elapsed = 0; step = 0; pace = nil
         advances = []; arrivals = [:]; dwell = [:]; accounted = 0
-        firedCues = []; timeUpFired = false; nudgeLevel = 0
+        firedCues = []; timeUpFired = false; nudgeLevel = 0; nudgedAt = -.infinity; furthest = -1
         began = now(); events = []; clockStart = -1; recording = false
         feedback = false; feedbackElapsed = 0; talkEnd = -1; reachedLast = false
         running = false
@@ -328,7 +330,6 @@ final class Session: ObservableObject {
         guard running else { return }
         updatePace()
         fireCues()
-        fireNudges()
     }
 
     private func updatePace() {
@@ -356,20 +357,28 @@ final class Session: ObservableObject {
         behind < threshold ? 0 : Int(log2(behind / threshold)) + 1
     }
 
-    /// After moving, only buzz again once you fall further behind than you are now.
+    /// Called after every change of position. This is the only moment a pace nudge is given.
+    ///
+    /// A buzz in the middle of a sentence costs the speaker their train of thought, and
+    /// there is nothing they can do about being late until the slide is finished anyway.
+    /// So the nudge waits for the one natural gap: the press of Next. Arriving at a new
+    /// slide later than planned by the threshold gives two soft taps. It is not repeated
+    /// unless the lag has doubled since, and never within two minutes of the last one.
+    /// Catching up to within half the threshold clears the slate.
     private func settle() {
         updatePace()
-        guard let t = talk, t.nudgeSeconds > 0 else { return }
-        nudgeLevel = level(pace ?? 0, t.nudgeSeconds)
-    }
-
-    private func fireNudges() {
-        guard mode == .presenting, let t = talk, t.nudgeSeconds > 0, let p = pace, p > 0 else { return }
-        let reached = level(p, t.nudgeSeconds)
-        guard reached > nudgeLevel else { return }
+        guard mode == .presenting, running, !feedback, let t = talk, t.nudgeSeconds > 0, let p = plan, position < p.count else { return }
+        // Going back to an earlier slide says nothing about pace.
+        guard position > furthest else { return }
+        furthest = position
+        let late = elapsed - p.arrive(position)
+        if late < t.nudgeSeconds / 2 { nudgeLevel = 0 }
+        let reached = level(late, t.nudgeSeconds)
+        guard reached > nudgeLevel, elapsed - nudgedAt >= 120 else { return }
         nudgeLevel = reached
-        onBuzz?(reached == 1 ? .double : .triple)
-        log("nudge: \(mmss(p)) behind, \(positionText)")
+        nudgedAt = elapsed
+        onBuzz?(.behind)
+        log("nudge: arrived \(mmss(late)) late, \(positionText)")
     }
 
     private func fireCues() {
@@ -379,13 +388,14 @@ final class Session: ObservableObject {
             firedCues.insert(m)
             // Skip a cue that is already long past, e.g. after resuming a paused clock.
             if left > m * 60 - 5 {
-                onBuzz?(.long)
+                // Soft taps in the time-check pattern, which reads the minutes left.
+                onBuzz?(.minutes(m * 60))
                 log("cue: \(mmss(m * 60)) left")
             }
         }
         if left <= 0 && !timeUpFired {
             timeUpFired = true
-            onBuzz?(.longTriple)
+            onBuzz?(.over)
             log("cue: time is up")
         }
     }
