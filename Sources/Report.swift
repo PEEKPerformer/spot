@@ -56,6 +56,29 @@ enum Whisper {
     }
 }
 
+// MARK: - Cohere Transcribe output
+
+enum Cohere {
+    /// Words with times, from what transcribe.cpp's `transcribe-cli --timestamps word`
+    /// prints: a line "words: N", then one line per word, "  [   0.23 ->    0.56] together".
+    static func words(from text: String) -> [SpokenWord] {
+        var out: [SpokenWord] = []
+        var listing = false
+        for line in text.components(separatedBy: "\n") {
+            if line.hasPrefix("words:") { listing = true; continue }
+            guard listing else { continue }
+            let t = line.trimmingCharacters(in: .whitespaces)
+            guard t.hasPrefix("["), let close = t.firstIndex(of: "]") else { listing = false; continue }
+            let times = t[t.index(after: t.startIndex)..<close].components(separatedBy: "->")
+            let word = t[t.index(after: close)...].trimmingCharacters(in: .whitespaces)
+            guard times.count == 2, let a = Double(times[0].trimmingCharacters(in: .whitespaces)),
+                  let b = Double(times[1].trimmingCharacters(in: .whitespaces)), !word.isEmpty else { continue }
+            out.append(SpokenWord(t: a, end: max(a, b), text: word))
+        }
+        return out
+    }
+}
+
 extension Whisper {
     /// Whisper sometimes gets stuck and writes the same phrase again and again. Where a
     /// phrase of up to 14 words comes four or more times running, keep the first and drop
@@ -187,14 +210,17 @@ enum Report {
             let voiced = Speakers.labelled(all)
             let n = Speakers.own(spoken.flatMap { $0.words }).count
             md += "- Words: \(count(n))" + (run.duration >= 30 ? ", \(Int((Double(n) / run.duration * 60).rounded())) a minute overall" : "") + "\n"
-            md += "- Fillers: \(fillers(in: Speakers.own(spoken.flatMap { $0.words }))) (um, uh, er, ah, basically, you know, sort of, kind of, I mean). Whisper leaves out many of these, so read the count as a lower bound.\n"
-            md += "- Transcript: \(model.isEmpty ? "Whisper" : "Whisper, model \(model)"), \(count(all.count)) words in all. Times below are minutes:seconds into audio.m4a.\n"
+            // Whisper tidies speech up as it writes; Cohere Transcribe writes it as spoken.
+            let verbatim = model.hasPrefix("Cohere")
+            md += "- Fillers: \(fillers(in: Speakers.own(spoken.flatMap { $0.words }))) (um, uh, er, ah, basically, you know, sort of, kind of, I mean). "
+                + (verbatim ? "The transcript is verbatim, so this is close to a real count.\n" : "Whisper leaves out many of these, so read the count as a lower bound.\n")
+            md += "- Transcript: \(model.isEmpty ? "Whisper" : verbatim ? model : "Whisper, model \(model)"), \(count(all.count)) words in all. Times below are minutes:seconds into audio.m4a.\n"
             if voiced {
                 md += "- Voices: " + Speakers.counts(all).map { "\($0.name) \(count($0.words)) words" }.joined(separator: ", ")
                     + ". The presenter is the voice that talks most during the talk; the others are numbered by how much they say. The word counts above and in the table are the presenter's.\n"
                 md += "- The voices are told apart by a model (\(Speakers.model)). It is reliable on long turns. On interjections of a word or two, and where one person stops and another starts, it is often wrong.\n"
             } else {
-                md += "- Whisper does not tell voices apart: if someone else spoke, their words are in here too.\n"
+                md += "- The transcript does not tell voices apart: if someone else spoke, their words are in here too.\n"
             }
             if run.talkEnd > 0 {
                 let n = discussion.reduce(0) { $0 + $1.words.count }

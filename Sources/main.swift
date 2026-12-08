@@ -120,12 +120,16 @@ case "transcribe":
     // Works without the app running: everything it needs is in the run's folder.
     let folders = ((try? FileManager.default.contentsOfDirectory(at: runsDir, includingPropertiesForKeys: nil)) ?? [])
         .filter { $0.hasDirectoryPath }.sorted { $0.lastPathComponent < $1.lastPathComponent }
-    let target = args.count > 1 ? URL(fileURLWithPath: args[1]) : folders.last { FileManager.default.fileExists(atPath: RunFolder.audio($0).path) }
+    // "--whisper" or "--cohere" picks the model for this one run.
+    let forced = args.dropFirst().compactMap { $0.hasPrefix("--") ? Engine(rawValue: String($0.dropFirst(2))) : nil }.first
+    let named = args.dropFirst().first { !$0.hasPrefix("--") }
+    let target = named.map { URL(fileURLWithPath: $0) } ?? folders.last { FileManager.default.fileExists(atPath: RunFolder.audio($0).path) }
     guard let folder = target else { fail("No recorded run to transcribe.") }
     let settings = Store.shared.settings
-    print("Transcribing \(folder.lastPathComponent)…")
+    let engine = forced ?? settings.engine
+    print("Transcribing \(folder.lastPathComponent) with \(Transcriber.usesCohere(engine) ? Transcriber.cohere?.name ?? "Cohere Transcribe" : "Whisper")…")
     let began = Date()
-    switch Transcriber.transcribe(folder, model: settings.whisperModel, language: settings.whisperLanguage, voices: settings.labelVoices) {
+    switch Transcriber.transcribe(folder, model: settings.whisperModel, language: settings.whisperLanguage, voices: settings.labelVoices, engine: engine) {
     case .words(let n, let voices):
         print(String(format: "%d words%@ in %.0f s", n, voices > 0 ? ", \(voices) voices" : "", Date().timeIntervalSince(began)))
         if voices == 0 && settings.labelVoices && Diarizer.tool == nil { print("Voices not told apart: nemo-speech is not installed (\(Diarizer.install))") }
@@ -271,7 +275,8 @@ default:
       jump <n>                     go to slide n in Figma       timecheck: buzz the minutes left
       record on|off|always         record sessions (on: for today only)
       runs                         list recorded practice runs
-      transcribe [folder]          transcribe a run (the latest by default)
+      transcribe [folder] [--whisper|--cohere]
+                                   transcribe a run (the latest by default)
       voices [folder]              tell the voices apart in a transcribed run
       buzz [length 0-10] [intensity 0-255]
       battery | status | listen

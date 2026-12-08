@@ -17,9 +17,10 @@ and draws its own pointer, zoom and ink over the slides.
 - **Review.** After a run, the Review tab shows the time spent on each slide against its
   budget. Across runs of the same talk it shows which slides are long every time and which
   vary most.
-- **Recording.** Records what is said during a session. Whisper, running on the Mac, turns
-  the recording into a file that gives what was said on each slide. With a second model it
-  also says who said it, so the questions after a talk are not mixed up with the answers.
+- **Recording.** Records what is said during a session. A speech-to-text model running on
+  the Mac (Cohere Transcribe, or Whisper) turns the recording into a file that gives what
+  was said on each slide, fillers included. With a second model it also says who said it,
+  so the questions after a talk are not mixed up with the answers.
 - **Pointer.** Hold the top button for a laser dot, spotlight, ring, zoom lens or full-screen
   zoom. The pointer is drawn in an overlay, so the system cursor never moves. Three more
   styles are experimental: a frame that opens a box on part of the slide and covers the rest,
@@ -110,7 +111,7 @@ The same binary is a command line for the running app:
 ./spot rehearse start         # record a rehearsal; stop saves it
 ./spot record always          # record every session (on: today only, off)
 ./spot runs                   # list recorded runs
-./spot transcribe             # transcribe the latest one
+./spot transcribe             # transcribe the latest one (--whisper or --cohere to pick the model)
 ./spot voices                 # tell the voices apart in a run that is already transcribed
 ./spot settings               # open the Settings window
 ./spot buzz 3                 # vibrate the remote
@@ -148,13 +149,42 @@ Each run gets a folder in `~/Library/Application Support/Spot/Runs`:
 | `transcript.json` | Every word with its time, its slide and, when the voices are told apart, its speaker |
 
 The last two need a transcript. Transcription is a separate step: press Transcribe in the
-Review tab, run `spot transcribe`, or tick the option to do it after every practice run. It
-needs `whisper-cli` and a model:
+Review tab, run `spot transcribe`, or tick the option to do it after every practice run.
+Everything runs on the Mac. There are two models to do it with.
+
+**Cohere Transcribe 2 Nano** is the one Spot uses when it is set up:
+
+```sh
+brew install cmake
+./get-cohere.sh
+```
+
+The script builds [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp)'s
+command-line program and downloads the model (940 MB), both into
+`~/Library/Application Support/Spot`. An hour of audio takes a little over a minute.
+
+**Whisper** is the fallback, and what Spot used before:
 
 ```sh
 brew install whisper-cpp
 ./get-whisper-model.sh
 ```
+
+Settings > Presenting has the choice; "Automatic" means Cohere when it is there. On an
+hour-long recording of a talk and the discussion after it, the differences were:
+
+| | Cohere Transcribe 2 Nano | Whisper large-v3-turbo |
+|---|---|---|
+| Time | 76 s | about 4 min |
+| "um" and "uh" written down, in a 37-minute talk | 256 | 9 |
+| Words timed where nobody was speaking | none | 6 in 100 |
+| People far from the microphone | punctuated sentences | long runs without punctuation, some words dropped |
+| Rare technical words | sometimes split ("Hexa cosine") | a little better ("hexacosane") |
+| A hint about the subject | not possible | a prompt |
+
+So a filler count from Whisper is far too low, and one from Cohere is close to real. The
+large Cohere model (2B) wrote nearly the same words as the Nano, took four times as long on
+a 16 GB Mac, and once repeated one syllable for 21 seconds, so the script does not fetch it.
 
 Spot knows the second each slide changed, so a word's time says which slide it was spoken on.
 
@@ -168,11 +198,11 @@ present mode, and ends by itself after 15 minutes without a slide change.
 `rehearsal.md` then has a section "Feedback after the talk, by slide": every remark filed
 under the slide that was up, with its time in the recording. Words said while paging to a
 slide go with the slide the paging stops on.
-Whisper's word times are good to a few tenths of a second, and it leaves out many "um"s.
+Whisper's word times are good to a few tenths of a second; Cohere's are tighter.
 
 ### Who said what
 
-Whisper does not tell voices apart. A second model does: NVIDIA's Nemotron 3 Diarization,
+Neither speech-to-text model tells voices apart. A second model does: NVIDIA's Nemotron 3 Diarization,
 run on the Mac by the `nemo-speech` program. It is optional. Install it once:
 
 ```sh
@@ -194,8 +224,8 @@ them. In `rehearsal.md`:
 
 The labels are a model's guess. Long turns are reliable. A reply of a word or two, and the
 point where one person stops and another starts, are often wrong. Spot keeps a stray word in
-the middle of a sentence with the rest of the sentence, where Whisper's punctuation shows
-where sentences end.
+the middle of a sentence with the rest of the sentence, where the transcript's punctuation
+shows where sentences end.
 
 `diarize.py` is a second opinion with a different model (pyannote Community-1). It is much
 slower and needs a Hugging Face account:
@@ -235,7 +265,7 @@ remote.
 | `Sources/Figma.swift` | Reads the slide number, deck and sections from Figma through the accessibility tree |
 | `Sources/Session.swift` | The clock, the pacing plan, buzz cues |
 | `Sources/Focus.swift` | Do Not Disturb through the Shortcuts app |
-| `Sources/Recorder.swift` | Microphone recording, and running Whisper and nemo-speech |
+| `Sources/Recorder.swift` | Microphone recording, and running the speech-to-text and voice models |
 | `Sources/Report.swift` | Words to slides, the readable notes, trends across runs |
 | `Sources/Speakers.swift` | Words to voices |
 | `Tests/main.swift` | Tests for the pacing logic |

@@ -651,7 +651,7 @@ struct RunDetail: View {
         let done = RunFolder.transcribed(run)
         let audio = RunFolder.hasAudio(run)
         let working = transcriber.busy == folder.path
-        let missing = Transcriber.ready(store.settings.whisperModel)
+        let missing = Transcriber.ready(store.settings.whisperModel, engine: store.settings.engine)
         let voiced = done && RunFolder.voiced(folder)
         return VStack(alignment: .leading, spacing: 4) {
             HStack {
@@ -677,7 +677,7 @@ struct RunDetail: View {
                 Note(!audio ? "Timings saved; no audio was recorded."
                      : voiced ? "Transcribed, with the voices told apart. The notes give what was said on each slide, and by whom."
                      : done ? "Transcribed. The notes give what was said on each slide."
-                     : "Audio recorded. Transcribing runs Whisper on this Mac and can take a minute or two.")
+                     : "Audio recorded. Transcribing is done on this Mac and can take a minute or two.")
             }
         }
         // Look at the files again when a transcription lands.
@@ -941,6 +941,10 @@ struct SessionTab: View {
                 .disabled(!store.settings.practice)
             Toggle("Tell the voices apart when transcribing", isOn: $store.settings.labelVoices)
                 .disabled(Diarizer.tool == nil)
+            Picker("Transcribe with", selection: $store.settings.engine) {
+                ForEach(Engine.allCases) { Text($0.title).tag($0) }
+            }
+            .frame(maxWidth: 360)
             Note("Each session is recorded from the microphone and saved with its slide timings, and the Review tab can turn it into what was said on each slide. Unless it is kept on, recording switches itself off the next day. The microphone hears everyone in the room and anyone on a call's speakers.")
             Divider().padding(.vertical, 4)
             Toggle("Start and stop with Figma's present mode", isOn: $store.settings.autoSession)
@@ -1042,12 +1046,15 @@ struct SetupTab: View {
                     }
                 }
                 HStack(alignment: .top, spacing: 10) {
-                    let missing = Transcriber.ready(store.settings.whisperModel)
+                    let missing = Transcriber.ready(store.settings.whisperModel, engine: store.settings.engine)
                     Image(systemName: missing == nil ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
                         .foregroundColor(missing == nil ? .green : .orange).font(.system(size: 18))
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Transcription").fontWeight(.medium)
-                        Note(missing ?? "Whisper runs on this Mac, with the model \(Transcriber.model(store.settings.whisperModel)?.lastPathComponent ?? ""). Nothing is sent anywhere.")
+                        Note(missing ?? (Transcriber.usesCohere(store.settings.engine)
+                             ? "\(Transcriber.cohere?.name ?? "Cohere Transcribe") runs on this Mac and writes speech as spoken, fillers included. Nothing is sent anywhere."
+                             : "Whisper runs on this Mac, with the model \(Transcriber.model(store.settings.whisperModel)?.lastPathComponent ?? ""). Nothing is sent anywhere."
+                               + (Transcriber.cohere == nil && store.settings.engine != .whisper ? " Cohere Transcribe is better at fillers and far voices: run ./get-cohere.sh in the Spot folder." : "")))
                     }
                     Spacer()
                 }

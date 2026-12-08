@@ -1,8 +1,9 @@
 // Recording a practice run, and turning the recording into words.
 //
 // Recording uses the default microphone and writes a small AAC file. Transcription is a
-// separate, optional step: it runs whisper.cpp (`whisper-cli`, from Homebrew) on the Mac,
-// so nothing leaves the machine. When NVIDIA's `nemo-speech` is installed as well, the
+// separate, optional step, done on the Mac, so nothing leaves the machine. It uses Cohere
+// Transcribe 2 Nano through transcribe.cpp's `transcribe-cli` when get-cohere.sh has set
+// that up, and otherwise whisper.cpp (`whisper-cli`, from Homebrew). When NVIDIA's `nemo-speech` is installed as well, the
 // voices are told apart in the same step (Speakers.swift), also on the Mac.
 
 import AVFoundation
@@ -70,13 +71,20 @@ final class Recorder: NSObject, ObservableObject {
     }
 }
 
-/// Run a program and wait for it, with nothing on its input and its output thrown away.
-private func launch(_ path: String, _ args: [String]) -> Int32 {
+/// Run a program and wait for it, with nothing on its input. What it prints is thrown away,
+/// or kept in the file `output`.
+private func launch(_ path: String, _ args: [String], output: URL? = nil) -> Int32 {
     let p = Process()
     p.executableURL = URL(fileURLWithPath: path)
     p.arguments = args
     p.standardInput = FileHandle.nullDevice
-    p.standardOutput = FileHandle.nullDevice
+    var sink = FileHandle.nullDevice
+    if let output = output {
+        FileManager.default.createFile(atPath: output.path, contents: nil)
+        sink = (try? FileHandle(forWritingTo: output)) ?? .nullDevice
+    }
+    defer { if output != nil { try? sink.close() } }
+    p.standardOutput = sink
     p.standardError = FileHandle.nullDevice
     do { try p.run() } catch { return -1 }
     while p.isRunning { usleep(100_000) }
@@ -140,8 +148,25 @@ final class Transcriber: ObservableObject {
         ["/opt/homebrew/bin/whisper-cli", "/usr/local/bin/whisper-cli"].first { FileManager.default.isExecutableFile(atPath: $0) }
     }
 
-    /// The model to use: the one named in Settings, else the largest one found in the
-    /// usual places.
+    /// Cohere Transcribe through transcribe.cpp, when both the program and a model are there.
+    /// The Nano model is preferred: on a 16 GB Mac it is four times as fast as the large
+    /// one and wrote nearly the same words, and the large one once got stuck in a loop.
+    static var cohere: (tool: String, model: URL, name: String)? {
+        let tools = [supportDir.appendingPathComponent("Tools/transcribe-cli").path, homeDir.appendingPathComponent(".local/bin/transcribe-cli").path,
+                     "/opt/homebrew/bin/transcribe-cli", "/usr/local/bin/transcribe-cli"]
+        guard let tool = tools.first(where: { FileManager.default.isExecutableFile(atPath: $0) }) else { return nil }
+        let found = ((try? FileManager.default.contentsOfDirectory(at: supportDir.appendingPathComponent("Models"), includingPropertiesForKeys: nil)) ?? [])
+            .filter { $0.lastPathComponent.hasPrefix("cohere-transcribe-2") && $0.pathExtension == "gguf" }
+            .sorted { $0.lastPathComponent < $1.lastPathComponent }
+        guard let model = found.first(where: { $0.lastPathComponent.contains("nano") }) ?? found.first else { return nil }
+        return (tool, model, model.lastPathComponent.contains("nano") ? "Cohere Transcribe 2 Nano" : "Cohere Transcribe 2")
+    }
+
+    /// Whether a transcription with these settings would use Cohere Transcribe.
+    static func usesCohere(_ engine: Engine) -> Bool { engine != .whisper && cohere != nil }
+
+    /// The Whisper model to use: the one named in Settings, else the largest one found in
+    /// the usual places.
     static func model(_ chosen: String) -> URL? {
         let fm = FileManager.default
         if !chosen.isEmpty {
@@ -160,7 +185,10 @@ final class Transcriber: ObservableObject {
             .filter { $0.lastPathComponent.hasPrefix("ggml-") && $0.pathExtension == "bin" }
     }
 
-    static func ready(_ chosen: String) -> String? {
+    /// Nil when transcription can run with these settings, else what is missing.
+    static func ready(_ chosen: String, engine: Engine = .auto) -> String? {
+        if usesCohere(engine) { return nil }
+        if engine == .cohere { return "Cohere Transcribe is not set up. Run ./get-cohere.sh in the Spot folder." }
         if tool == nil { return "whisper-cli is not installed. Run: brew install whisper-cpp" }
         if model(chosen) == nil { return "No Whisper model found. Run ./get-whisper-model.sh in the Spot folder." }
         return nil
@@ -168,9 +196,8 @@ final class Transcriber: ObservableObject {
 
     /// Transcribe the audio in a run folder and rewrite its files. Blocks until done, so
     /// call it off the main thread (or from the command line). Returns the word count.
-    static func transcribe(_ folder: URL, model chosen: String, language: String, voices: Bool = true) -> Outcome {
-        if let missing = ready(chosen) { return .failed(missing) }
-        guard let tool = tool, let model = model(chosen) else { return .failed("Whisper is not set up.") }
+    static func transcribe(_ folder: URL, model chosen: String, language: String, voices: Bool = true, engine: Engine = .auto) -> Outcome {
+        if let missing = ready(chosen, engine: engine) { return .failed(missing) }
         let audio = RunFolder.audio(folder)
         guard FileManager.default.fileExists(atPath: audio.path) else { return .failed("This run has no audio.") }
         guard let run = RunFolder.load(folder) else { return .failed("This folder has no run.json.") }
@@ -181,33 +208,50 @@ final class Transcriber: ObservableObject {
         // whisper.cpp wants 16 kHz mono WAV.
         let wav = tmp.appendingPathComponent("audio.wav")
         guard wave(from: audio, to: wav) else { return .failed("Could not read the audio file.") }
-        // Cut the long silences out first, keeping a map back to the true times. Whisper
-        // makes things up in a silence, and its own silence skipping loses track of time.
-        let tight = tmp.appendingPathComponent("tight.wav")
-        let map = Squeeze.wav(from: wav, to: tight)
-        let out = tmp.appendingPathComponent("out")
-        // The prompt nudges Whisper towards normal sentence case and punctuation.
-        let prompt = "This is a rehearsal of a talk\(run.talkName.isEmpty ? "" : " called \(run.talkName)"). The speaker goes through the slides one at a time."
-        let status = launch(tool, ["-m", model.path, "-f", (map == nil ? wav : tight).path, "-l", language.isEmpty ? "en" : language,
-                                 "-ojf", "-of", out.path, "-np", "-sns", "--prompt", prompt,
-                                 // Each stretch is transcribed without the text before it as
-                                 // context. With context, one repeated phrase can feed itself:
-                                 // 25 minutes of a practice run came out as a single sentence
-                                 // said over and over.
-                                 "-mc", "0"])
-        guard status == 0, let data = try? Data(contentsOf: out.appendingPathExtension("json")) else {
-            return .failed("whisper-cli failed (status \(status)).")
-        }
-        var words = Whisper.withoutLoops(Whisper.words(from: data))
-        if let map = map {
-            words = words.map { SpokenWord(t: map.original($0.t), end: map.original($0.end), text: $0.text) }
+        var words: [SpokenWord]
+        let name: String
+        if usesCohere(engine), let cohere = cohere {
+            // Cohere Transcribe takes the recording whole: it cuts long audio at quiet
+            // moments itself, and it does not make words up in a silence.
+            let out = tmp.appendingPathComponent("out.txt")
+            let status = launch(cohere.tool, ["-m", cohere.model.path, "-l", language.isEmpty ? "en" : language, "--timestamps", "word",
+                                              "--style", "verbatim", "-q", wav.path], output: out)
+            guard status == 0, let text = try? String(contentsOf: out, encoding: .utf8) else {
+                return .failed("transcribe-cli failed (status \(status)).")
+            }
+            words = Whisper.withoutLoops(Cohere.words(from: text))
+            guard !words.isEmpty || text.contains("words: 0") || text.contains("run: ok") else { return .failed("transcribe-cli gave no words.") }
+            name = cohere.name
+        } else {
+            guard let tool = tool, let model = model(chosen) else { return .failed("Whisper is not set up.") }
+            // Cut the long silences out first, keeping a map back to the true times. Whisper
+            // makes things up in a silence, and its own silence skipping loses track of time.
+            let tight = tmp.appendingPathComponent("tight.wav")
+            let map = Squeeze.wav(from: wav, to: tight)
+            let out = tmp.appendingPathComponent("out")
+            // The prompt nudges Whisper towards normal sentence case and punctuation.
+            let prompt = "This is a rehearsal of a talk\(run.talkName.isEmpty ? "" : " called \(run.talkName)"). The speaker goes through the slides one at a time."
+            let status = launch(tool, ["-m", model.path, "-f", (map == nil ? wav : tight).path, "-l", language.isEmpty ? "en" : language,
+                                       "-ojf", "-of", out.path, "-np", "-sns", "--prompt", prompt,
+                                       // Each stretch is transcribed without the text before it as
+                                       // context. With context, one repeated phrase can feed itself:
+                                       // 25 minutes of a practice run came out as a single sentence
+                                       // said over and over.
+                                       "-mc", "0"])
+            guard status == 0, let data = try? Data(contentsOf: out.appendingPathExtension("json")) else {
+                return .failed("whisper-cli failed (status \(status)).")
+            }
+            words = Whisper.withoutLoops(Whisper.words(from: data))
+            if let map = map {
+                words = words.map { SpokenWord(t: map.original($0.t), end: map.original($0.end), text: $0.text) }
+            }
+            name = model.deletingPathExtension().lastPathComponent.replacingOccurrences(of: "ggml-", with: "")
         }
         // The voices are heard in the whole recording, not the tightened one: its times
         // are the true ones already.
         if voices, let turns = Diarizer.turns(wav: wav, scratch: tmp) {
             words = Speakers.label(words, turns: turns, talk: Diarizer.talk(run))
         }
-        let name = model.deletingPathExtension().lastPathComponent.replacingOccurrences(of: "ggml-", with: "")
         RunFolder.save(run, words: words, model: name)
         return .words(words.count, voices: Speakers.counts(words).count)
     }
@@ -241,7 +285,7 @@ final class Transcriber: ObservableObject {
         DispatchQueue.global(qos: .userInitiated).async {
             let began = Date()
             let result = voicesOnly ? Self.label(folder)
-                : Self.transcribe(folder, model: settings.whisperModel, language: settings.whisperLanguage, voices: settings.labelVoices)
+                : Self.transcribe(folder, model: settings.whisperModel, language: settings.whisperLanguage, voices: settings.labelVoices, engine: settings.engine)
             DispatchQueue.main.async {
                 self.busy = nil
                 switch result {

@@ -387,6 +387,43 @@ do {
     check(!md.components(separatedBy: "## Feedback")[0].contains("Bigger font"), "feedback is kept out of the talk's own transcript")
 }
 
+// MARK: Cohere Transcribe's output
+
+do {
+    let printed = """
+    audio: a.wav
+      duration:   60.000 s
+    run: ok
+    text: together because, uh, they're being measured.
+    segments: 1
+      [   0.00 ->   34.80] together because, uh, they're being measured.
+    words: 6
+      [   0.23 ->    0.56] together
+      [   0.56 ->    0.96] because,
+      [   1.10 ->    1.20] uh,
+      [   2.56 ->    2.76] they're
+      [   2.76 ->    3.06] being
+      [3601.07 -> 3601.48] measured.
+    timing: 1.2 s
+    """
+    let words = Cohere.words(from: printed)
+    check(words.map { $0.text } == ["together", "because,", "uh,", "they're", "being", "measured."], "words are read from transcribe-cli's listing, and the segment lines are not")
+    check(near(words[0].t, 0.23) && near(words[0].end, 0.56) && near(words[5].t, 3601.07), "each word keeps its times")
+    check(Report.fillers(in: words) == 1, "a filler written with a comma still counts")
+    check(Cohere.words(from: "run: ok\ntext: \nwords: 0\n").isEmpty, "a silent recording gives no words")
+
+    var run = RunRecord()
+    run.positionsAreSlides = true
+    run.events = [RunEvent(t: 0, position: 0)]
+    run.clockStart = 0
+    run.wallDuration = 60
+    run.duration = 60
+    run.slideSeconds = [60]
+    let md = Report.markdown(run: run, words: Array(words.prefix(5)), model: "Cohere Transcribe 2 Nano")
+    check(md.contains("- Transcript: Cohere Transcribe 2 Nano, 5 words in all.") && md.contains("verbatim") && !md.contains("Whisper"),
+          "the notes name the model that wrote them, and say its filler count is a real one")
+}
+
 // MARK: who is speaking
 
 do {

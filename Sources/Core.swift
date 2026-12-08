@@ -116,6 +116,19 @@ enum DoubleAction: String, Choice {
     }
 }
 
+/// The speech-to-text model for transcripts. Automatic means Cohere Transcribe when it is
+/// set up (get-cohere.sh), and Whisper otherwise.
+enum Engine: String, Choice {
+    case auto, cohere, whisper
+    var title: String {
+        switch self {
+        case .auto: return "Automatic"
+        case .cohere: return "Cohere Transcribe"
+        case .whisper: return "Whisper"
+        }
+    }
+}
+
 enum Ownership: String, Choice {
     case presenting, always, never
     var title: String {
@@ -208,6 +221,8 @@ struct Settings: Codable, Equatable {
     var recordAlways = false
     /// Transcribe a practice run as soon as it ends, instead of on request.
     var autoTranscribe = false
+    /// Which speech-to-text model turns a recording into words.
+    var engine = Engine.auto
     /// When transcribing, also tell the voices apart (needs the nemo-speech program).
     var labelVoices = true
     /// Path of the Whisper model file. Empty means the largest one found.
