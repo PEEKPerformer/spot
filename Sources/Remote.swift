@@ -46,7 +46,10 @@ final class HidPP {
     private var reply: Result<[UInt8], HidError>?
 
     private(set) var openStatus: IOReturn = kIOReturnSuccess
-    var connected: Bool { device != nil }
+    /// In place of a device: requests are handed to this, and whatever stands in for the
+    /// remote answers through `inject`. See Twin.swift.
+    var loop: (([UInt8]) -> Void)?
+    var connected: Bool { device != nil || loop != nil }
     var onConnect: (() -> Void)?
     var onDisconnect: (() -> Void)?
     /// (feature index, function, payload) for unsolicited HID++ notifications.
@@ -133,7 +136,7 @@ final class HidPP {
     /// Fire a request without waiting for the reply. Safe inside event handlers.
     @discardableResult
     func send(_ feat: UInt8, _ fn: UInt8, _ params: [UInt8] = []) -> Bool {
-        guard let dev = device else { return false }
+        guard connected else { return false }
         var msg = [UInt8](repeating: 0, count: 20)
         msg[0] = 0x11
         msg[1] = 0xFF
@@ -141,12 +144,17 @@ final class HidPP {
         msg[3] = (fn << 4) | Self.swId
         for (i, p) in params.prefix(16).enumerated() { msg[4 + i] = p }
         tap?(msg, true)
+        if let loop = loop {
+            loop(msg)
+            return true
+        }
+        guard let dev = device else { return false }
         return IOHIDDeviceSetReport(dev, kIOHIDReportTypeOutput, 0x11, msg, msg.count) == kIOReturnSuccess
     }
 
     /// Request and wait for the reply, spinning the run loop meanwhile.
     func call(_ feat: UInt8, _ fn: UInt8, _ params: [UInt8] = [], timeout: TimeInterval = 1.5) throws -> [UInt8] {
-        guard device != nil else { throw HidError.notConnected }
+        guard connected else { throw HidError.notConnected }
         guard waiting == nil else { throw HidError.busy }
         waiting = (feat, (fn << 4) | Self.swId)
         reply = nil
@@ -282,6 +290,14 @@ final class Remote: ObservableObject {
         }
         RunLoop.main.add(ping, forMode: .common)
         if hid.connected { DispatchQueue.main.async { self.connect() } }
+    }
+
+    /// A remote that talks to the twin in place of a device, and is set up as on connecting.
+    convenience init(twin: Twin) {
+        self.init(offline: true)
+        hid.loop = { [unowned twin] request in twin.take(request) }
+        twin.send = { [unowned self] report in self.hid.inject(report) }
+        connect()
     }
 
     /// The remote drops its link after a few idle minutes. macOS then shows the device again

@@ -255,6 +255,20 @@ reports is recorded: no other keyboard, and nothing from the screen.
 `=` lines come out the same. A capture is therefore a test as well, and a port of the
 decoder to another language can be checked against the same files.
 
+## The twin
+
+`Sources/Twin.swift` is a stand-in for the remote, made from the traces. It answers a
+request with what the remote was recorded answering, keeps the routing it is given, and
+plays a recorded press back as the reports the remote sent. Spot's own code talks to it in
+place of the device (`Remote(twin:)`), so the tests run the connecting, the routing and the
+check for lost routing with no remote in the room.
+
+The twin knows only what was recorded. A request with no recorded answer gets none, and a
+press is refused when the buttons are not routed as they were when it was recorded, because
+what the remote sends for a press depends on the routing. Routing and vibration are worked
+out instead of looked up, and the tests compare the twin's answer with the remote's for
+every request in every trace.
+
 ## What is not known
 
 - Whether any of this holds for other firmware, or over the USB receiver.

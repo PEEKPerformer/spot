@@ -318,8 +318,9 @@ what goes wrong with Logi Options+ and with sleep.
 
 `./spot capture` records the remote into a folder of short, readable trace files, one for
 each thing it can do, prompting you to press each button. `traces/` holds a recording of
-one remote, with its HID report descriptor, and the tests play every trace there back
-through the decoder.
+one remote, with its HID report descriptor. The tests play every trace there back through
+the decoder, and run Spot's setup of the remote against a stand-in made from them
+(`Sources/Twin.swift`).
 
 ## Tests
 
@@ -328,8 +329,8 @@ through the decoder.
 ```
 
 The tests cover the pacing logic (plans, ahead and behind, buzz rules, run records), the
-practice reports (words to slides, voices, the notes, trends), the panel finder and the
-traces. They run on a fake clock and need no remote.
+practice reports (words to slides, voices, the notes, trends), the panel finder, the traces
+and the remote's setup. They run on a fake clock and need no remote.
 
 `./shots.sh` makes the pictures in `docs/` again, and `./release.sh` packs the zip for a
 release.
@@ -346,6 +347,7 @@ release.
 | `Sources/Report.swift` | Words to slides, the readable notes, trends across runs |
 | `Sources/Speakers.swift` | Words to voices |
 | `Sources/Trace.swift` | Reading and writing traces of the remote's reports |
+| `Sources/Twin.swift` | A stand-in for the remote, made from the traces, for the tests |
 | `Tests/main.swift` | Tests for the pacing logic |
 | `Sources/Showcase.swift` | Draws the pictures in `docs/` on made-up data (`./shots.sh`) |
 | `docs/index.html`, `tools/render.cjs` | The demo page with the remote in three.js, and the script that turns it into `docs/demo.gif` |

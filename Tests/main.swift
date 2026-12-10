@@ -733,6 +733,61 @@ do {
     }
 }
 
+// MARK: the twin: Spot against a recorded remote
+
+do {
+    let twin = Twin(folder: URL(fileURLWithPath: "traces"))
+    if twin.isEmpty {
+        print("skip  no traces to make a twin from")
+    } else {
+        let differ = Twin.disagreements(in: twin.traces)
+        check(differ.isEmpty, "the twin answers every recorded request as the remote did" + (differ.first.map { ": " + $0 } ?? ""))
+
+        // Spot's own setup, run against the twin.
+        let remote = Remote(twin: twin)
+        let header = Trace.parse(twin.traces["01-connect"] ?? "").header
+        check(remote.connected && remote.battery != nil && remote.firmware == header["firmware"],
+              "Spot connects to the twin and reads its battery and firmware (\(remote.firmware))")
+        var got: [String] = []
+        remote.onDecoded = { got.append($0) }
+
+        check((try? twin.play("09-hold-top-move")) == nil, "the twin refuses a press recorded under other routing")
+        remote.setOwned(true)
+        check(twin.routing == [0xD8: 0x11, 0xDA: 0x11, 0xDC: 0x11, 0xDF: 0x01, 0xD9: 0, 0xDB: 0],
+              "taking the remote routes the three holds with motion and the double-click, and leaves the clicks")
+        for name in ["06-next-back", "08-hold-top", "09-hold-top-move", "10-double-click", "11-hold-next-move", "12-hold-back-sweep"] {
+            got = []
+            let expected = try? twin.play(name)
+            check(expected != nil && got == expected, "\(name), pressed on the twin, gives Spot the \(expected?.count ?? 0) events it gave when recorded")
+        }
+        check((try? twin.play("14-next-back-taken")) == nil && (try? twin.play("02-next-back-builtin")) == nil,
+              "presses recorded with the clicks taken, or with nothing taken, are refused while Spot has its usual routing")
+
+        remote.navDiverted = true
+        remote.apply()
+        got = []
+        let taken = try? twin.play("14-next-back-taken")
+        check(twin.routing[0xD9] == 0x01 && taken != nil && got == taken && got.prefix(2) == ["click next", "click back"],
+              "with the clicks routed to Spot, Next and Back arrive as controls and are still clicks")
+
+        twin.forgetRouting()
+        remote.verify()
+        check(twin.routing[0xD8] == 0x11 && twin.routing[0xD9] == 0x01, "routing that was lost underneath Spot is written again when it checks")
+
+        remote.setOwned(false)
+        got = []
+        let builtin = try? twin.play("03-top-button-builtin")
+        check(twin.routing.values.allSatisfy { $0 == 0 } && builtin != nil && got.isEmpty,
+              "given back, every control is with the remote, and Spot makes nothing of its mouse reports")
+
+        remote.hid.send(twin.features[0x1A00] ?? 0, 1, [0x00, 0x3C, 60])
+        check(twin.vibrations.count == 1 && twin.vibrations[0].ms == 60 && twin.vibrations[0].strength == 60, "a vibration reaches the twin in milliseconds")
+        check(twin.unanswered.isEmpty, "Spot asked the twin nothing the remote was not recorded answering")
+        _ = try? remote.hid.call(0, 0, [0x18, 0x15])
+        check(twin.unanswered.count == 1, "a question the remote was never recorded answering gets no answer from the twin")
+    }
+}
+
 // MARK: saved files
 
 do {
