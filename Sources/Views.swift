@@ -933,6 +933,7 @@ struct ButtonsTab: View {
             Slider(value: $store.settings.inkFade, in: 1...15) { Text("Ink fades after \(Int(store.settings.inkFade)) s") }
             Slider(value: $store.settings.inkWidth, in: 2...14) { Text("Ink width") }
         }
+        .frame(maxHeight: .infinity, alignment: .top)
     }
 }
 
@@ -957,7 +958,7 @@ struct SessionTab: View {
             Note("Each session is recorded from the microphone and saved with its slide timings, and the Review tab can turn it into what was said on each slide. Unless it is kept on, recording switches itself off the next day. The microphone hears everyone in the room and anyone on a call's speakers.")
             Divider().padding(.vertical, 4)
             Toggle("Start and stop with Figma's present mode", isOn: $store.settings.autoSession)
-            Note("Presenting a deck in the Figma desktop app starts a session, and leaving present mode ends it. Ctrl+Option+P does the same by hand.")
+            Note("Ctrl+Option+P starts or stops a session by hand.")
             Divider().padding(.vertical, 4)
             Section {
                 Toggle("Hide the cursor", isOn: $store.settings.hideCursor)
@@ -981,6 +982,7 @@ struct SessionTab: View {
             TextField("Shortcut at end", text: $store.settings.stopShortcut).frame(maxWidth: 400)
             Note("Optional. Names of Shortcuts to run, for example one that turns a Focus on.")
         }
+        .frame(maxHeight: .infinity, alignment: .top)
     }
 }
 
@@ -1044,9 +1046,11 @@ struct SetupTab: View {
                         .foregroundColor(focus.installed ? .green : .orange).font(.system(size: 18))
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Do Not Disturb").fontWeight(.medium)
-                        Note(focus.problem.isEmpty
-                             ? "macOS only lets an app switch a Focus through the Shortcuts app. Spot uses two one-step Shortcuts, \"\(FocusControl.onName)\" and \"\(FocusControl.offName)\"."
-                             : focus.problem, color: focus.problem.isEmpty ? .secondary : .red)
+                        // How it is done only matters while the Shortcuts still have to be added.
+                        Note(!focus.problem.isEmpty ? focus.problem
+                             : focus.installed ? "A session switches Do Not Disturb on, and off again when it ends."
+                             : "macOS only lets an app switch a Focus through the Shortcuts app. Spot uses two one-step Shortcuts, \"\(FocusControl.onName)\" and \"\(FocusControl.offName)\".",
+                             color: focus.problem.isEmpty ? .secondary : .red)
                     }
                     Spacer()
                     if !focus.installed {
@@ -1073,7 +1077,7 @@ struct SetupTab: View {
                         .foregroundColor(have ? .green : .secondary).font(.system(size: 18))
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Voices").fontWeight(.medium)
-                        Note(have ? "A transcript also says who is speaking: you, and each other voice by number. NVIDIA's nemo-speech does it on this Mac."
+                        Note(have ? "A transcript also says who is speaking: you, and each other voice by number. This too runs on the Mac."
                              : "Optional. With NVIDIA's nemo-speech installed, a transcript also says who is speaking. In Terminal: \(Diarizer.install)")
                     }
                     Spacer()

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Spot: what the remote does</title>
 <style>
-  :root { color-scheme: dark; --ink: #f2f2f0; --soft: #9a9ca3; --accent: #ff5a3c; --panel: #17181c; }
+  :root { color-scheme: dark; --ink: #f2f2f0; --soft: #9a9ca3; --accent: #ff2d21; --panel: #17181c; }
   * { box-sizing: border-box; }
   body { margin: 0; background: #0c0d10; color: var(--ink); font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
   main { max-width: 1000px; margin: 0 auto; padding: 32px 20px 56px; }
@@ -91,7 +91,7 @@ function button(z, r) {
   const g = new THREE.Group();
   const well = new THREE.Mesh(new THREE.CylinderGeometry(r + 0.13, r + 0.13, 0.05, 56), new THREE.MeshStandardMaterial({ color: 0x70757f, roughness: 0.6, metalness: 0.3 }));
   well.position.y = T / 2 + 0.005;
-  const cap = new THREE.Mesh(new THREE.CylinderGeometry(r, r * 1.02, 0.22, 56), new THREE.MeshStandardMaterial({ color: 0x23252b, roughness: 0.45, metalness: 0.2, emissive: 0xff5a3c, emissiveIntensity: 0 }));
+  const cap = new THREE.Mesh(new THREE.CylinderGeometry(r, r * 1.02, 0.22, 56), new THREE.MeshStandardMaterial({ color: 0x23252b, roughness: 0.45, metalness: 0.2, emissive: 0xff2d21, emissiveIntensity: 0 }));
   cap.position.y = T / 2 + 0.1;
   g.add(well, cap);
   g.position.z = z;
@@ -99,7 +99,7 @@ function button(z, r) {
   return cap;
 }
 const buttons = { top: button(-3.75, 0.66), next: button(-1.35, 1.02), back: button(1.15, 0.66) };
-const glow = new THREE.PointLight(0xff5a3c, 0, 7); remote.add(glow);
+const glow = new THREE.PointLight(0xff2d21, 0, 7); remote.add(glow);
 
 // ---- what the remote is doing at time t ----
 function stateAt(t) {
