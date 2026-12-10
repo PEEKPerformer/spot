@@ -5,8 +5,9 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 app=Spot.app
+version=$(<VERSION)
 mkdir -p "$app/Contents/MacOS"
-cat > "$app/Contents/Info.plist" <<'EOF'
+cat > "$app/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -15,8 +16,8 @@ cat > "$app/Contents/Info.plist" <<'EOF'
   <key>CFBundleName</key><string>Spot</string>
   <key>CFBundleExecutable</key><string>spot</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>1.0</string>
-  <key>CFBundleVersion</key><string>1</string>
+  <key>CFBundleShortVersionString</key><string>$version</string>
+  <key>CFBundleVersion</key><string>$(git rev-list --count HEAD 2>/dev/null || echo 1)</string>
   <key>LSUIElement</key><true/>
   <key>NSMicrophoneUsageDescription</key><string>Spot records what you say during a practice run, so you can review it slide by slide.</string>
   <key>LSMinimumSystemVersion</key><string>13.0</string>
@@ -34,4 +35,4 @@ security unlock-keychain -p spot "$kc"
 codesign --force --keychain "$kc" --sign "Spot Local Code Signing" "$app"
 signed="Spot Local Code Signing"
 ln -sf "$app/Contents/MacOS/spot" spot
-echo "built $app (signed with $signed)"
+echo "built $app $version (signed with $signed)"

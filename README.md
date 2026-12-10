@@ -1,53 +1,37 @@
 # Spot
 
-A menu-bar app for macOS that replaces Logi Options+ for the Logitech Spotlight presentation
-remote. It paces a talk against the slide you are on, taps the remote when you fall behind,
-and draws its own pointer, zoom and ink over the slides.
+A menu-bar app for macOS that takes over the Logitech Spotlight presentation remote from Logi
+Options+ while you give a talk. During the talk it reads the slide number from Figma to keep
+you on time, and draws the pointer and zoom itself. Afterwards it can tell you how long each
+slide took and what you said on it.
 
 ![Spot on a slide: laser, spotlight, full zoom, then a jump from slide 14 back to slide 6, with the remote drawn doing what the hand did](docs/demo.gif)
 
-The recording is Spot itself, on an example deck. The remote underneath is drawn from the
-same list of button presses and movements that made the recording
-([docs/index.html](docs/index.html), three.js).
+The slides in the recording are an example deck; the pointer, zoom and slide dial are Spot.
+[docs/index.html](docs/index.html) is the same demo as a page.
 
 ## What it does
 
-- **Pacing.** Spot reads the current slide number from the Figma desktop app. Give a talk a
-  length and a last slide, or sections with their own minutes, and the clock panel shows how
-  far ahead or behind you are and how long the current slide has left. If you reach a
-  slide late, the remote gives two soft taps as you press Next, never in the middle of a
-  slide. At the minutes-left marks you choose it taps out the minutes left.
-- **Slide jump.** "Can you go back to slide 6?" Hold Back and sweep the remote left or right:
-  a dial counts through the slide numbers, with the name of the section each is in. Let go
-  and the deck goes straight there, with no clicking through. Works in Figma's present mode.
-- **Automatic sessions.** Presenting a deck in Figma starts a session. Leaving present mode
-  ends it. A talk linked to a deck is picked when you present that deck.
-- **Feedback.** When the talk ends, its clock stops and the session carries on through the
-  discussion. The notes then give the feedback slide by slide.
-- **Review.** After a run, the Review tab shows the time spent on each slide against its
-  budget. Across runs of the same talk it shows which slides are long every time and which
-  vary most.
-- **Recording.** Records what is said during a session. A speech-to-text model running on
-  the Mac (Cohere Transcribe, or Whisper) turns the recording into a file that gives what
-  was said on each slide, fillers included. With a second model it also says who said it,
-  so the questions after a talk are not mixed up with the answers.
-- **Pointer.** Hold the top button for a laser dot, spotlight, ring, zoom lens or full-screen
-  zoom. The pointer is drawn in an overlay, so the system cursor never moves. Three more
-  styles are experimental: a frame that opens a box on part of the slide and covers the rest,
-  a line that leaves one band clear, and a crosshair. The frame fits itself to the figure
-  or block of text under the pointer.
-- **Time check.** Hold Next for a moment with the remote still, and it taps out the minutes
-  left: a long tap for each ten, a medium one for five, a short one for each minute.
-- **Zoom.** A zoom lens or a full-screen zoom, shown while the top button is held, as live
-  video of the screen. A double-click swaps the pointer for the lens, or steps through the
-  styles you tick. Hold Next and tilt to change the zoom strength.
-- **Ink and blackout.** Hold Next and move to draw. Hold Back to black out the screen.
-- **Cursor.** The cursor is hidden while you present. It comes back while you use the mouse
-  or trackpad.
-- **Do Not Disturb.** A session switches Do Not Disturb on and switches it off at the end, so
-  no notification lands on a slide.
-- **Clock panel.** Elapsed time, time left, slide and pace, on the screen the audience does
-  not see. It is excluded from screen sharing.
+### During a talk
+
+- Spot reads the current slide number from the Figma desktop app. Give a talk a length and a
+  last slide, or sections with their own minutes, and the clock panel shows how far ahead or
+  behind you are and how long the current slide has left.
+- If you reach a slide late, the remote gives two soft taps as you press Next. It does not
+  tap while you are in the middle of a slide. At the minutes-left marks you choose, it taps
+  out the minutes left.
+- To go back to a slide someone asks about, hold Back and sweep the remote left or right. A
+  dial counts through the slide numbers and names the section each is in. Let go and the
+  deck goes to that slide directly; you do not click through the ones in between. This
+  needs Figma's present mode.
+- Hold Next for a moment with the remote still and it taps out the minutes left: a long tap
+  for each ten, a medium one for five, a short one for each minute.
+- Presenting a deck in Figma starts a session and leaving present mode ends it. A talk
+  linked to a deck is picked when you present that deck.
+- A session hides the cursor, which comes back while you use the mouse or trackpad, and
+  switches Do Not Disturb on until the session ends.
+- The clock panel shows elapsed time, time left, slide and pace on the screen the audience
+  does not see. Screen sharing leaves it out.
 
 Next and Back stay in the remote's built-in arrow-key mode, so slides advance even if Spot is
 not running.
@@ -55,38 +39,74 @@ not running.
 <p>
   <img src="docs/clock.png" width="330" alt="The clock panel: 11:42 elapsed, 8:18 left, 0:32 behind on slide 10 of 18">
 </p>
+
+### The pointer
+
+- Hold the top button for a laser dot, spotlight, ring, zoom lens or full-screen zoom. Spot
+  draws the pointer in an overlay and leaves the system cursor where it was.
+- The two zooms show live video of the screen while the button is held. Hold Next and tilt
+  to change the strength.
+- A double-click swaps the pointer for the zoom lens, or steps through the styles you tick.
+- Hold Next and move to draw on the slide. Hold Back, keeping still, to black out the screen.
+- Three more styles are experimental: a frame that opens a box on part of the slide and
+  covers the rest, a line that leaves one band clear, and a crosshair. The frame fits itself
+  to the figure or block of text under the pointer.
+
+### After a talk
+
+- When the talk ends, its clock stops and the session carries on through the discussion.
+- The Review tab shows the time spent on each slide against its budget. Across runs of the
+  same talk it shows which slides are long every time and which vary most.
+- Spot can record the session. A speech-to-text model on the Mac (Cohere Transcribe or
+  Whisper) turns the recording into notes of what was said on each slide, with the "um"s
+  left in. A second model labels who is speaking, which keeps the questions after a talk
+  apart from the answers.
+
 <p>
   <img src="docs/review.png" width="400" alt="Review of one run: time on each slide against its budget">
   <img src="docs/trends.png" width="400" alt="Across four runs: which slides run long every time">
 </p>
 
-The pictures are of made-up talks and runs. `./shots.sh` makes them again.
+The pictures show made-up talks and runs.
 
 ## Status
 
-Spot is one person's tool, used for real talks, and shared as it is.
+Spot was written for one person's talks, and that is all the testing it has had.
 
-- It has run on one Logitech Spotlight, over Bluetooth, on one Apple silicon Mac with
-  macOS 27. Nothing else has been tried.
+- It has only been run on one Logitech Spotlight, over Bluetooth, on one Apple silicon Mac
+  with macOS 27.
 - Slide numbers come from the Figma desktop app, read through accessibility. With Keynote,
-  PowerPoint or a browser it falls back to counting presses of Next.
-- The cursor is hidden with a private macOS call (`CGSSetConnectionProperty`). A macOS
-  update can break it.
+  PowerPoint or a browser, Spot falls back to counting presses of Next.
+- Spot hides the cursor with a private macOS call (`CGSSetConnectionProperty`), which a
+  macOS update can break.
 - While you present, Spot stops the Logi Options+ background agent and starts it again
-  afterwards. Options+ features for your other Logitech devices pause meanwhile.
-- There is no download. You build it, and the build signs it with an identity made on your
-  Mac so that macOS keeps its permissions from one build to the next.
-- It is not affiliated with Logitech or Figma.
+  afterwards. Options+ features for your other Logitech devices pause in between.
+- The download is signed with the author's own certificate. It has no Apple Developer ID
+  and is not notarized, so macOS will not open it until you allow it.
+- Spot is not affiliated with Logitech or Figma.
 
 ## Requirements
 
-- macOS with the Xcode command-line tools. It is built and used on macOS 27; the zoom
-  needs at least macOS 13
+- An Apple silicon Mac. Spot is built and used on macOS 27; the zoom needs at least macOS 13
 - A Logitech Spotlight paired over Bluetooth (USB receiver mode is not supported)
 - The Figma desktop app, for slide-based pacing. Other apps fall back to counting presses of
   Next, paced against a rehearsal.
 
 ## Install
+
+### Download
+
+Get `Spot-<version>.zip` from the [releases](https://github.com/PEEKPerformer/spot/releases),
+unzip it and move `Spot.app` to `/Applications`. Then, in Terminal:
+
+```sh
+xattr -dr com.apple.quarantine /Applications/Spot.app   # allow an app macOS could not check
+/Applications/Spot.app/Contents/MacOS/spot install     # start it now and at every login
+```
+
+### Build it yourself
+
+This needs the Xcode command-line tools.
 
 ```sh
 ./build.sh
@@ -94,13 +114,18 @@ Spot is one person's tool, used for real talks, and shared as it is.
 ```
 
 `build.sh` compiles `Spot.app` and signs it with a local self-signed identity. It creates that
-identity on the first run (see `make-identity.sh`). `spot install` copies the app to
-`/Applications` and adds a LaunchAgent so it starts at login. It has to be `/Applications`:
-while a menu-bar manager such as Thaw has anything hidden, macOS 27 does not draw the icon of
-an app that runs from anywhere else. Do not start the menu-bar app from a terminal either:
-macOS then files its icon under the terminal, for good.
+identity on the first run (see `make-identity.sh`), and macOS then keeps the app's
+permissions from one build to the next.
 
-Spot asks for three permissions as it needs them:
+### Either way
+
+`spot install` copies the app to `/Applications` if it is not there and adds a LaunchAgent
+that starts it at login. It has to be `/Applications`: while a menu-bar manager such as Thaw
+has anything hidden, macOS 27 does not draw the icon of an app that runs from anywhere else.
+Do not start the menu-bar app from a terminal either. macOS then files its icon under the
+terminal and keeps it there.
+
+Spot asks for four permissions, each when it first needs it:
 
 | Permission | Needed for |
 |------------|------------|
@@ -121,7 +146,8 @@ off.
 Present a deck in the Figma desktop app and a session starts. To start or stop one by hand,
 press Ctrl+Option+P. Press Ctrl+Option+C to show or hide the cursor. Everything else is in the
 menu-bar icon and its Settings window. Ctrl+Option+M opens the same menu under the mouse and
-Ctrl+Option+S opens Settings, for when a menu-bar manager or the notch hides the icon. The Setup tab shows the state of the three permissions.
+Ctrl+Option+S opens Settings, for when a menu-bar manager or the notch hides the icon. The
+Setup tab shows the state of each permission.
 
 On the remote, during a session:
 
@@ -130,7 +156,7 @@ On the remote, during a session:
 | Hold Next for 2 seconds | Start the clock |
 | Tap Next or Back | Change slide |
 | Hold the top button | Pointer |
-| Double-click the top button | Swap the pointer for the zoom lens, and back |
+| Double-click the top button | Swap the pointer for the zoom lens and back, or step through the styles you ticked |
 | Hold Next and tilt, with the zoom selected | Zoom in or out |
 | Hold Next and move, with the pointer selected | Draw |
 | Hold Next, keeping still | Tap out the minutes left |
@@ -172,7 +198,7 @@ fitted.
 Switch recording on in Settings, Presenting, in the menu, or with `spot record on`. While it
 is on, every session is recorded from the default microphone. It switches itself off the next
 day, unless you keep it on (`spot record always`). The microphone hears everyone in the room
-and anyone on a call's speakers; whether to record them is yours to decide.
+and anyone on a call's speakers. Ask them first.
 
 Each run gets a folder in `~/Library/Application Support/Spot/Runs`:
 
@@ -185,9 +211,9 @@ Each run gets a folder in `~/Library/Application Support/Spot/Runs`:
 
 The last two need a transcript. Transcription is a separate step: press Transcribe in the
 Review tab, run `spot transcribe`, or tick the option to do it after every practice run.
-Everything runs on the Mac. There are two models to do it with.
+Both models that can do it run on the Mac.
 
-**Cohere Transcribe 2 Nano** is the one Spot uses when it is set up:
+Cohere Transcribe 2 Nano is the one Spot uses when it is set up:
 
 ```sh
 brew install cmake
@@ -198,15 +224,15 @@ The script builds [transcribe.cpp](https://github.com/handy-computer/transcribe.
 command-line program and downloads the model (940 MB), both into
 `~/Library/Application Support/Spot`. An hour of audio takes a little over a minute.
 
-**Whisper** is the fallback, and what Spot used before:
+Whisper is the fallback:
 
 ```sh
 brew install whisper-cpp
 ./get-whisper-model.sh
 ```
 
-Settings > Presenting has the choice; "Automatic" means Cohere when it is there. On an
-hour-long recording of a talk and the discussion after it, the differences were:
+Choose between them in Settings > Presenting. "Automatic" uses Cohere when it is installed.
+The two were compared on an hour-long recording of a talk and the discussion after it:
 
 | | Cohere Transcribe 2 Nano | Whisper large-v3-turbo |
 |---|---|---|
@@ -217,9 +243,11 @@ hour-long recording of a talk and the discussion after it, the differences were:
 | Rare technical words | sometimes split ("Hexa cosine") | a little better ("hexacosane") |
 | A hint about the subject | not possible | a prompt |
 
-So a filler count from Whisper is far too low, and one from Cohere is close to real. The
-large Cohere model (2B) wrote nearly the same words as the Nano, took four times as long on
-a 16 GB Mac, and once repeated one syllable for 21 seconds, so the script does not fetch it.
+Whisper's filler count is far too low, and Cohere's is close to the real number. Whisper's
+word times are good to a few tenths of a second, and Cohere's are tighter.
+
+`get-cohere.sh` fetches the Nano model only. The large one (2B) wrote nearly the same words,
+took four times as long on a 16 GB Mac, and once repeated one syllable for 21 seconds.
 
 Spot knows the second each slide changed, so a word's time says which slide it was spoken on.
 
@@ -233,7 +261,6 @@ present mode, and ends by itself after 15 minutes without a slide change.
 `rehearsal.md` then has a section "Feedback after the talk, by slide": every remark filed
 under the slide that was up, with its time in the recording. Words said while paging to a
 slide go with the slide the paging stops on.
-Whisper's word times are good to a few tenths of a second; Cohere's are tighter.
 
 ### Who said what
 
@@ -244,23 +271,23 @@ run on the Mac by the `nemo-speech` program. It is optional. Install it once:
 curl -fsSL https://github.com/NVIDIA/NeMo-Speech.cpp/raw/main/scripts/install.sh | sh
 ```
 
-From then on every transcription also tells the voices apart (the Setup tab shows whether
-the program was found, and Settings > Presenting has the switch). It adds about 15 seconds
-for an hour of audio; the first use fetches a 100 MB model. For a run transcribed earlier,
-press Label Voices in the Review tab or run `spot voices`.
+From then on every transcription also tells the voices apart. The Setup tab shows whether
+the program was found, and Settings > Presenting has the switch. It adds about 15 seconds
+for an hour of audio, and the first use fetches a 100 MB model. For a run transcribed
+earlier, press Label Voices in the Review tab or run `spot voices`.
 
 The presenter is the voice that talks most while the talk's clock is running. The others are
-"Voice 2", "Voice 3" and so on, in order of how much they say; Spot does not put names to
-them. In `rehearsal.md`:
+"Voice 2", "Voice 3" and so on, in order of how much they say. Spot does not put names to
+them. With voices, `rehearsal.md` changes in three ways:
 
-- words, pace and fillers count the presenter's own words;
-- a slide where someone else spoke is set out as turns, each with its voice;
-- the feedback after the talk has one line per voice in turn, each with its time.
+- Words, pace and fillers count the presenter's own words.
+- A slide where someone else spoke is set out as turns, each with its voice.
+- The feedback after the talk has one line per voice in turn, each with its time.
 
-The labels are a model's guess. Long turns are reliable. A reply of a word or two, and the
-point where one person stops and another starts, are often wrong. Spot keeps a stray word in
-the middle of a sentence with the rest of the sentence, where the transcript's punctuation
-shows where sentences end.
+The labels are a model's guess. They are reliable on long turns and often wrong on a reply
+of a word or two, or at the point where one person stops and another starts. Where the
+transcript's punctuation shows the ends of sentences, Spot keeps a stray word in the middle
+of a sentence with the rest of it.
 
 `diarize.py` is a second opinion with a different model (pyannote Community-1). It is much
 slower and needs a Hugging Face account:
@@ -269,7 +296,7 @@ slower and needs a Hugging Face account:
 uv run --python 3.12 --with 'pyannote.audio>=4.0.4' --with soundfile diarize.py "<run folder>"
 ```
 
-It writes `speakers.md` and `speakers.json` next to Spot's own files and changes neither.
+It writes `speakers.md` and `speakers.json` next to Spot's own files and leaves those alone.
 On two recordings the two models agreed on 97% and 91% of the words.
 
 ## How it shares the remote with Logi Options+
@@ -289,8 +316,11 @@ seconds during a session to keep the link up.
 ```
 
 The tests cover the pacing logic (plans, ahead and behind, buzz rules, run records), the
-practice reports (words to slides, the notes, trends) and the panel finder. They run on a fake clock and need no
-remote.
+practice reports (words to slides, voices, the notes, trends) and the panel finder. They run
+on a fake clock and need no remote.
+
+`./shots.sh` makes the pictures in `docs/` again, and `./release.sh` packs the zip for a
+release.
 
 ## Source layout
 
@@ -320,5 +350,5 @@ in the header comment of `Sources/Remote.swift`.
 
 ## License
 
-MIT. See [LICENSE](LICENSE). The demo page carries a copy of three.js in `docs/vendor`,
-under its own MIT license.
+MIT. See [LICENSE](LICENSE). The demo page includes a copy of three.js in `docs/vendor`,
+which has its own MIT license.

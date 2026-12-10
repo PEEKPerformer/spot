@@ -346,11 +346,12 @@ enum Showcase {
         wait(0.9)
         hold([CGPoint(x: 0.72, y: 0.28), CGPoint(x: 0.76, y: 0.30), CGPoint(x: 0.75, y: 0.46), CGPoint(x: 0.77, y: 0.48),
               CGPoint(x: 0.75, y: 0.64), CGPoint(x: 0.78, y: 0.66)], seconds: 3.0)
-        // Full zoom: a slow pass over the two peaks.
         mark("double")
         overlay.cycleMode()
         wait(0.9)
-        hold([CGPoint(x: 0.22, y: 0.44), CGPoint(x: 0.30, y: 0.38), CGPoint(x: 0.42, y: 0.46), CGPoint(x: 0.49, y: 0.40)], seconds: 3.0)
+        // Full zoom: to the small print over the two worst slides, and a pause on each.
+        hold([CGPoint(x: 0.24, y: 0.40), CGPoint(x: 0.315, y: 0.285), CGPoint(x: 0.32, y: 0.285), CGPoint(x: 0.40, y: 0.36),
+              CGPoint(x: 0.475, y: 0.325), CGPoint(x: 0.48, y: 0.325)], seconds: 3.8)
 
         // Slide jump: hold Back, sweep left, and the dial counts down; let go and the deck
         // goes there. The dial is Spot's own, with the same arithmetic as the real thing.
@@ -450,13 +451,27 @@ private struct DemoDeck: View {
         HStack(alignment: .top, spacing: 4 * u) {
             VStack(alignment: .leading, spacing: 0.8 * u) {
                 Text("Fillers on each slide, third practice run").font(.system(size: 1.5 * u)).foregroundColor(soft)
+                // The counts over the bars and the two notes are small on purpose: they are
+                // what the zoom is for.
                 HStack(alignment: .bottom, spacing: 0.5 * u) {
                     ForEach(fillers.indices, id: \.self) { i in
-                        RoundedRectangle(cornerRadius: 0.25 * u).fill(fillers[i] > 12 ? orange : blue)
-                            .frame(width: 1.7 * u, height: fillers[i] * 1.4 * u)
+                        VStack(spacing: 0.2 * u) {
+                            Text("\(Int(fillers[i]))").font(.system(size: 0.7 * u, weight: .medium)).foregroundColor(fillers[i] > 12 ? orange : soft)
+                            RoundedRectangle(cornerRadius: 0.25 * u).fill(fillers[i] > 12 ? orange : blue)
+                                .frame(width: 1.7 * u, height: fillers[i] * 1.4 * u)
+                        }
+                        .frame(width: 1.7 * u)
                     }
                 }
                 .frame(height: 27 * u, alignment: .bottom)
+                .overlay(alignment: .topLeading) {
+                    Text("Slide 11: 18 ums in 78 seconds,\nmost of them before the equation")
+                        .font(.system(size: 0.72 * u)).foregroundColor(Color(white: 0.3)).offset(x: 24.6 * u, y: 1.0 * u)
+                }
+                .overlay(alignment: .topLeading) {
+                    Text("Slide 19: one sentence,\nstarted four times")
+                        .font(.system(size: 0.72 * u)).foregroundColor(Color(white: 0.3)).offset(x: 42.2 * u, y: 3.6 * u)
+                }
                 HStack(spacing: 0) {
                     ForEach([1, 7, 13, 19], id: \.self) { n in
                         Text("Slide \(n)").font(.system(size: 1.3 * u)).foregroundColor(soft).frame(width: 13.2 * u, alignment: .leading)
@@ -464,9 +479,9 @@ private struct DemoDeck: View {
                 }
             }
             VStack(alignment: .leading, spacing: 2.4 * u) {
-                point("Nearly half, on four slides", "Slides 9, 11, 18 and 19 need another pass. The rest are fine.", u)
-                point("Long is not the problem", "The slowest slides were clean. The hesitant ones were short.", u)
-                point("Seven a minute, now five", "Same talk, four runs, one week.", u)
+                point("Nearly half, on four slides", "Slides 9, 11, 18 and 19 need another pass.", u)
+                point("The slow slides were clean", "The ums came on short slides, where the next line was not yet learned.", u)
+                point("From seven a minute to five", "Four runs of the same talk, over one week.", u)
             }
             .padding(.top, 2 * u)
         }

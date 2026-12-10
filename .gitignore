@@ -4,3 +4,4 @@ spot
 __pycache__/
 signing/
 .DS_Store
+dist/

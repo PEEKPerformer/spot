@@ -31,15 +31,15 @@
 <body>
 <main>
   <h1>Spot</h1>
-  <p class="lede">A recording of Spot on a slide, with the remote drawn doing what the hand did. The top button points, a double-click changes the style, and holding Back while sweeping goes straight to another slide.</p>
+  <p class="lede">Spot on a slide, with the remote drawn doing what the hand did. Holding the top button points. A double-click changes the pointer's style. Holding Back and sweeping goes to another slide.</p>
   <div id="stage">
     <div id="screen"><video id="video" src="pointer.mp4" muted playsinline loop autoplay></video></div>
     <div id="strip">
       <canvas id="remote"></canvas>
-      <div id="caption" class="idle"><div id="do">Spot</div><div id="get">a remote for talks</div></div>
+      <div id="caption" class="idle"><div id="do">Spot</div><div id="get">for the Logitech Spotlight</div></div>
     </div>
   </div>
-  <footer>The slides are a stand-in deck. The pointer, the zoom and the slide dial are Spot itself. <a href="https://github.com/PEEKPerformer/spot">Source</a>.</footer>
+  <footer>Spot draws the pointer, the zoom and the slide dial. The slides are an example deck. <a href="https://github.com/PEEKPerformer/spot">Source</a>.</footer>
 </main>
 <script type="module">
 import * as THREE from "./vendor/three.module.min.js";
@@ -103,7 +103,7 @@ const glow = new THREE.PointLight(0xff5a3c, 0, 7); remote.add(glow);
 
 // ---- what the remote is doing at time t ----
 function stateAt(t) {
-  const s = { style: 0, top: false, back: false, doubled: -9, released: -9, dial: null, target: null, yaw: 0, pitch: 0, topSince: 0, backSince: 0 };
+  const s = { style: 0, top: false, back: false, doubled: -9, released: -9, dial: null, from: null, target: null, yaw: 0, pitch: 0, topSince: 0, backSince: 0 };
   for (const e of events) {
     if (e.t > t) break;
     switch (e.kind) {
@@ -112,7 +112,7 @@ function stateAt(t) {
       case "double": s.style = (s.style + 1) % styles.length; s.doubled = e.t; break;
       case "back.down": s.back = true; s.backSince = e.t; break;
       case "back.up": s.back = false; s.released = e.t; s.target = s.dial; break;
-      case "dial": s.dial = e.n; break;
+      case "dial": if (s.from === null) s.from = e.n; s.dial = e.n; break;
       case "move": { const k = Math.exp(-(t - e.t) / 0.32); s.yaw += e.dx * k; s.pitch += e.dy * k; break; }
     }
   }
@@ -124,7 +124,7 @@ let lastCaption = "";
 function caption(s, t) {
   let a = null, b = "";
   if (s.back) { a = "Hold Back and sweep left"; b = `Slide <b>${s.dial}</b>`; }
-  else if (t - s.released < 1.9) { a = "Let go"; b = `Straight to slide <b>${s.target}</b>, no clicking through`; }
+  else if (t - s.released < 1.9) { a = "Let go"; b = `It goes to slide <b>${s.target}</b>, past the ${Math.abs(s.from - s.target) - 1} in between`; }
   else if (s.top) { a = "Hold the top button"; b = `<b>${styles[s.style]}</b>`; }
   else if (t - s.doubled < 1.2) { a = "Double-click"; b = `Next style: <b>${styles[s.style]}</b>`; }
   capEl.classList.toggle("idle", a === null);
