@@ -697,6 +697,33 @@ do {
     let line = Trace.format(TraceLine(t: 2.01, kind: .fromRemote, bytes: trace.lines[10].bytes), features: f)
     check(Trace.parse(line).lines.first?.bytes == trace.lines[10].bytes && line.hasSuffix("# motion dx 12 dy -3"), "a line written out reads back the same")
 
+    check(Trace.describe([0x11, 0xFF, 1, 0x1B, 0x1A, 0x00, 0x40, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], outgoing: false, features: [0x0001: 1])
+          == "feature 1a00 (PresenterControl), version 1, hidden", "a line of the feature list is put into words")
+    check(Trace.describe([0x02, 0x01, 0x00, 0xFB, 0x3F, 0x00, 0, 0], outgoing: false, features: f) == "mouse: left button down, moved -5 3"
+          && Trace.describe([0x02, 0, 0, 0, 0, 0, 0, 0], outgoing: false, features: f) == "mouse: no button down", "a mouse report is put into words")
+    check(Trace.describe([0x11, 0xFF, 8, 0x3B] + [UInt8](repeating: 0, count: 16), outgoing: false, features: f) == "routing accepted",
+          "the remote's empty answer to a routing request is not read as a control")
+    check(!Trace.endsHeld(text) && Trace.endsHeld(text + "\n    4.000  <  11 ff 08 00 00 da 00 00 00 00 00 00 00 00 00 00 00 00 00 00")
+          && Trace.endsHeld(text + "\n    4.000  <  01 00 4f 00 00 00 00 00"), "a trace that ends with a button or key down is noticed")
+
+    // The recorder keeps what the remote volunteers and what answers Spot (software id 0x0B
+    // here), and leaves out what answers another program.
+    let file = FileManager.default.temporaryDirectory.appendingPathComponent("spot-trace-test-\(ProcessInfo.processInfo.processIdentifier).txt")
+    let recorder = TraceRecorder()
+    recorder.start(file, title: "a test", header: [("owned", "no")], features: f, own: 0x0B)
+    recorder.report([0x11, 0xFF, 5, 0x0B, 90, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], outgoing: false)
+    recorder.report([0x11, 0xFF, 7, 0x13, 0x4D, 0x79, 0x4D, 0x61, 0x63, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], outgoing: false)
+    recorder.report([0x11, 0xFF, 0xFF, 7, 0x13, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], outgoing: false)
+    recorder.report([0x11, 0xFF, 8, 0x00, 0, 0xD8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], outgoing: false)
+    recorder.report(secret, outgoing: false)
+    recorder.stop()
+    let written = (try? String(contentsOf: file, encoding: .utf8)) ?? ""
+    try? FileManager.default.removeItem(at: file)
+    let kept = Trace.parse(written).lines
+    check(kept.filter { $0.kind == .fromRemote }.map { $0.bytes[2] } == [5, 8, 3] && kept.filter { $0.kind == .note }.count == 2
+          && !written.contains("4d 79 4d 61 63") && !written.contains("de ad be ef"),
+          "a recording keeps Spot's own replies and the remote's news, and leaves out replies to another program")
+
     // Every captured trace must still decode to what it decoded to when it was captured.
     let captured = ((try? FileManager.default.contentsOfDirectory(atPath: "traces")) ?? []).filter { $0.hasSuffix(".txt") }.sorted()
     for name in captured {

@@ -1,0 +1,14 @@
+# Spot trace 1
+# what: A double-click of the top button
+# device: Logitech Spotlight, 046D:B503, over Bluetooth LE
+# firmware: MPO 01.01 build 0032
+# captured: 2026-12-10 with Spot 0.1.0
+# owned: yes
+# next and back: typed by the remote
+# features: 0001=01 0003=02 0005=03 1000=06 1a00=09 1b04=07
+# lines: seconds, then < from the remote, > to the remote, * a note, = what Spot made of it
+
+    0.151  *  Double-click the top button.
+    2.960  <  11 ff 07 00 00 df 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # controls down: df (pointer double-click)
+    2.960  =  double
+    3.020  <  11 ff 07 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # controls: all up

@@ -1,0 +1,15 @@
+# Spot trace 1
+# what: Next and Back before Spot takes them: the remote types arrow keys
+# device: Logitech Spotlight, 046D:B503, over Bluetooth LE
+# firmware: MPO 01.01 build 0032
+# captured: 2026-12-10 with Spot 0.1.0
+# owned: no
+# next and back: typed by the remote
+# features: 0001=01 0003=02 0005=03 1000=06 1a00=09 1b04=07
+# lines: seconds, then < from the remote, > to the remote, * a note, = what Spot made of it
+
+    0.154  *  Press Next once, then Back once.
+    4.860  <  01 00 4f 00 00 00 00 00                                      # keyboard: Right Arrow
+    4.920  <  01 00 00 00 00 00 00 00                                      # keyboard: all keys up
+    6.240  <  01 00 50 00 00 00 00 00                                      # keyboard: Left Arrow
+    6.300  <  01 00 00 00 00 00 00 00                                      # keyboard: all keys up

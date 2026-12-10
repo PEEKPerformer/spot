@@ -59,6 +59,12 @@ final class HidPP {
     /// Feature ids and the index each has on this device, as far as they have been asked for.
     var known: [UInt16: UInt8] { features }
 
+    /// The HID report descriptor, as the system has it. It is the same on every unit.
+    var descriptor: [UInt8]? {
+        guard let dev = device, let data = IOHIDDeviceGetProperty(dev, kIOHIDReportDescriptorKey as CFString) as? Data else { return nil }
+        return [UInt8](data)
+    }
+
     /// Take a report as if the remote had sent it: for playing a trace back.
     func inject(_ report: [UInt8]) { handle(report) }
     /// Set the feature indexes without asking a device: for playing a trace back.
@@ -172,6 +178,8 @@ final class HidPP {
 }
 
 enum Feature {
+    static let featureSet: UInt16 = 0x0001
+    static let name: UInt16 = 0x0005
     static let firmware: UInt16 = 0x0003
     static let battery: UInt16 = 0x1000
     static let presenter: UInt16 = 0x1A00
@@ -428,20 +436,33 @@ final class Remote: ObservableObject {
 
     // MARK: traces
 
-    /// Ask the remote the questions Spot asks when it connects, and a few more that describe
-    /// it (how many controls it has, and what each is), so that the answers land in a trace.
+    /// Ask the remote the questions Spot asks when it connects, and more that describe it (its
+    /// whole list of features, its name, how many controls it has and what each is), so that
+    /// the answers land in a trace. Nothing is asked that could name the unit or its owner.
     func describeItself() {
         guard hid.connected else { return }
-        for id in [Feature.firmware, Feature.battery, Feature.presenter, Feature.reprog] {
+        for id in [Feature.featureSet, Feature.firmware, Feature.name, Feature.battery, Feature.presenter, Feature.reprog] {
             _ = try? hid.call(0, 0, [UInt8(id >> 8), UInt8(id & 0xFF)])
         }
+        // One it does not have, to record how it says so.
+        _ = try? hid.call(0, 0, [0x22, 0x01])
+        _ = try? hid.call(0, 1, [0, 0, 0x5A])
         readBattery()
         readFirmware()
+        if let set = try? hid.index(of: Feature.featureSet), let count = try? hid.call(set, 0)[0] {
+            for i in 0...count { _ = try? hid.call(set, 1, [i]) }
+        }
+        if let name = try? hid.index(of: Feature.name), let length = try? hid.call(name, 0)[0] {
+            for at in stride(from: 0, to: Int(length), by: 16) { _ = try? hid.call(name, 1, [UInt8(at)]) }
+            _ = try? hid.call(name, 2)
+        }
         guard let reprog = reprogIdx, let count = try? hid.call(reprog, 0)[0] else { return }
         for i in 0..<count { _ = try? hid.call(reprog, 1, [i]) }
-        for cid in [Control.pointerHold, Control.nextClick, Control.nextHold, Control.backClick, Control.backHold, Control.pointerDouble] {
+        for cid in [0x50, Control.pointerHold, Control.pointerDouble, Control.nextClick, Control.nextHold, Control.backClick, Control.backHold] {
             _ = try? hid.call(reprog, 2, [0, UInt8(cid)])
         }
+        // A control it does not have, to record what an error looks like.
+        _ = try? hid.call(reprog, 2, [0, 0x01])
     }
 
     /// Play a trace back through the decoder, with no remote. Returns what the trace says

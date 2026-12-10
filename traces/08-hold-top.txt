@@ -1,0 +1,27 @@
+# Spot trace 1
+# what: Holding the top button with the remote still
+# device: Logitech Spotlight, 046D:B503, over Bluetooth LE
+# firmware: MPO 01.01 build 0032
+# captured: 2026-12-10 with Spot 0.1.0
+# owned: yes
+# next and back: typed by the remote
+# features: 0001=01 0003=02 0005=03 1000=06 1a00=09 1b04=07
+# lines: seconds, then < from the remote, > to the remote, * a note, = what Spot made of it
+
+    0.154  *  Hold the top button for two seconds, keeping the remote still, then let go.
+    3.835  <  11 ff 07 00 00 d8 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # controls down: d8 (pointer hold)
+    3.837  =  hold pointer down
+    3.851  <  11 ff 07 10 00 01 ff ff 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 1 dy -1
+    3.851  =  motion pointer 1 -1
+    3.866  <  11 ff 07 10 00 00 ff ff 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 0 dy -1
+    3.866  =  motion pointer 0 -1
+    4.750  <  11 ff 07 10 00 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 1 dy 0
+    4.750  =  motion pointer 1 0
+    4.766  <  11 ff 07 10 00 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 1 dy 0
+    4.766  =  motion pointer 1 0
+    5.005  <  11 ff 07 10 00 00 ff fe 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 0 dy -2
+    5.005  =  motion pointer 0 -2
+    5.035  <  11 ff 07 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # controls: all up
+    5.035  =  hold pointer up
+    6.359  >  11 ff 07 2b 00 d8 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # how is control d8 (pointer hold) routed?
+    6.446  <  11 ff 07 2b 00 d8 11 00 00 00 00 00 00 00 00 00 00 00 00 00  # control d8 (pointer hold): sent to software, with raw motion

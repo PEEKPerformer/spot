@@ -19,6 +19,11 @@ The vendor channel is a HID collection on usage page `0xFF43`. It carries HID++ 
 everything Spot does beyond the arrows goes through it: finding out which button is held,
 reading the motion sensor, and making the remote vibrate.
 
+The remote's HID report descriptor is in `traces/report-descriptor.hex`. It declares four
+reports: the keyboard (id `0x01`: a byte of modifiers and six keys), the mouse (id `0x02`:
+sixteen buttons, x and y as 12-bit numbers, a wheel and a sideways wheel), consumer controls
+(id `0x03`) and the vendor channel (id `0x11`: 19 bytes each way).
+
 On macOS, open the device shared, not exclusive, or the system loses its keyboard and mouse.
 With IOKit that is the default. With hidapi, call `hid_darwin_set_open_exclusive(0)` before
 opening. The program needs the Input Monitoring permission.
@@ -37,7 +42,7 @@ Every HID++ message here is a 20-byte report with id `0x11`.
 
 A reply repeats bytes 2 and 3 of the request and puts its answer from byte 4 on. An error
 has `0xFF` in byte 2, then the feature index and the function byte of the request, then an
-error code.
+error code. Asked how a control it does not have is routed, the remote answers with error 2.
 
 The remote also sends messages nobody asked for, when a button changes or the battery level
 does. Those have software id 0.
@@ -62,7 +67,8 @@ Spot uses four features.
 | `0x1A00` | PresenterControl | Vibration |
 | `0x1B04` | ReprogControlsV4 | Sending buttons and motion to software |
 
-The remote has more features than these. `probe.py` lists them all.
+The remote has more features than these: 26 after Root on this unit. `probe.py` lists them,
+and `traces/01-connect.txt` has the list as the remote gave it.
 
 ## Buttons
 
@@ -73,7 +79,7 @@ button are different controls.
 | Control | What it is | With no software running |
 |---------|------------|--------------------------|
 | `0x50` | Top button, click | Left mouse click |
-| `0xD8` | Top button, held | Nothing that was seen |
+| `0xD8` | Top button, held | Moves the mouse pointer as the remote moves |
 | `0xDF` | Top button, double-click | Nothing that was seen |
 | `0xD9` | Next, click | Types Right Arrow |
 | `0xDA` | Next, held | Nothing that was seen |
@@ -92,7 +98,9 @@ byte of flags.
 
 The flags come in pairs. Bit 0 is "send to software" and bit 1 says that bit 0 is to be
 changed; bit 4 is "send raw motion" and bit 5 says that bit 4 is to be changed. So `0x33`
-sets both and `0x22` clears both. Function 2, with a control id, reads the flags back.
+sets both and `0x22` clears both. The remote answers function 3 with an empty message.
+Function 2, with a control id, reads the flags back, without the two "to be changed" bits:
+`0x11` for a control taken with `0x33`.
 
 Spot takes `0xD8`, `0xDA` and `0xDC` with `0x33`, and `0xDF` with `0x03`. It leaves `0xD9`,
 `0xDB` and `0x50` with the remote, so that slides still advance if Spot stops. The routing
@@ -105,21 +113,31 @@ Function 0 lists the controls that are down: up to four ids, two bytes each, zer
 It arrives when anything changes, so a release is a message with no ids in it.
 
 ```
-11 ff 08 00 00 d8 00 00 00 00 ...     the top button is held
-11 ff 08 00 00 00 00 00 00 00 ...     nothing is held
+11 ff 07 00 00 d8 00 00 00 00 ...     the top button is held
+11 ff 07 00 00 00 00 00 00 00 ...     nothing is held
 ```
 
 Function 1 is motion: two signed 16-bit numbers, x then y, high byte first. It comes about
-100 times a second while a control taken with `0x33` is down. Each axis stops at plus or
-minus 127 a report. Positive x is the remote turning right, and positive y is its tip going
-down.
+100 times a second while a control taken with `0x33` is down and the remote is moving. Held
+still, the remote sends none. Each axis stops at plus or minus 127 a report. Positive x is
+the remote turning right, and positive y is its tip going down.
 
 ```
-11 ff 08 10 00 0c ff fd 00 00 ...     12 to the right, 3 up
+11 ff 07 10 00 0c ff fd 00 00 ...     12 to the right, 3 up
 ```
 
-(The feature indexes in these examples, `08` here and `09` below, are made up. Ask the Root
-feature for the real ones.)
+(The feature indexes in these examples, `07` here and `09` below, are this unit's. Ask the
+Root feature for yours.)
+
+A click is a press and a release 45 to 60 ms apart, whichever button it is and whichever way
+it is reported: as a key, a mouse button or a control. The remote tells a click from a hold
+itself. A held Next or Back never types its arrow first. A double-click of the top button,
+once `0xDF` is sent to software, arrives as `0xDF` alone, with no mouse clicks, while a
+single click is still a mouse click.
+
+When a hold ends while the remote is moving, the last movement can come as an ordinary mouse
+report just before the release, and the system's pointer moves by it. It did in two of the
+five holds in `traces/` (`12-hold-back-sweep` and `14-next-back-taken`).
 
 Next and Back, left with the remote, arrive as ordinary keyboard reports with id `0x01`: a
 byte of modifiers, then the keys that are down. Right Arrow is `0x4F` and Left Arrow is
@@ -176,12 +194,29 @@ yours.
 ## Traces
 
 `./spot capture` records the remote into a folder of short text files, one for each thing
-it can do. It asks you to press each button in turn and takes about a minute and a half.
-While it runs, Logi Options+ is stopped and Spot does not act on the buttons.
+it can do. It asks you to press each button in turn, counts down the seconds you have, and
+takes about two minutes. While it runs, Logi Options+ is stopped and Spot does not act on
+the buttons. At the end it lists what each file holds and which steps did not come out, and
+`./spot capture 9 11` does just those steps again.
+
+| Files | The buttons are | What is recorded |
+|-------|-----------------|------------------|
+| `01-connect` | With the remote | Everything Spot asks on connecting, the whole feature list, the name, the seven controls, and its answers about a feature and a control it does not have |
+| `02` to `04` | With the remote | Next, Back and the top button, clicked and held, as the remote comes |
+| `05-take-over` | | Spot routing the held buttons and the double-click to itself |
+| `06` to `12` | Spot's usual routing | Clicks, holds with and without movement, the double-click |
+| `13-take-next-back` | | Spot routing the Next and Back clicks to itself as well |
+| `14-next-back-taken` | All with Spot but the top click | Next and Back clicked, and Next held |
+| `15-vibrate` | | A 60 ms tap, the usual 232 ms, and one second |
+| `16-give-back` | | Spot giving everything back |
+
+`report-descriptor.hex` is written beside them.
 
 A trace begins with a header of `#` lines. `features` gives the index of each feature id on
-the unit that was recorded, which a reader needs to make sense of byte 2. After the header,
-each line is a time in seconds, a direction, and a payload.
+the unit that was recorded, which a reader needs to make sense of byte 2. `owned` and `next
+and back` say how the buttons were routed when the file began. After the header, each line
+is a time in seconds, a direction, and a payload. The time is when the report reached the
+Mac. Reports arrive in batches about 15 ms apart, so two often share a time.
 
 | Direction | Payload |
 |-----------|---------|
@@ -195,21 +230,26 @@ eye. A program should parse the bytes.
 
 ```
 # Spot trace 1
-# what: Holding the top button and moving: the pointer
+# what: Holding the top button with the remote still
 # owned: yes
-# features: 0003=03 1000=05 1a00=09 1b04=08
+# next and back: typed by the remote
+# features: 0001=01 0003=02 0005=03 1000=06 1a00=09 1b04=07
 
-    0.000  *  Hold the top button, draw one slow circle in the air, then let go.
-    1.412  <  11 ff 08 00 00 d8 00 00 00 00 00 00 00 00 00 00 00 00 00 00   # controls down: d8 (pointer hold)
-    1.412  =  hold pointer down
-    1.431  <  11 ff 08 10 00 0c ff fd 00 00 00 00 00 00 00 00 00 00 00 00   # motion dx 12 dy -3
-    1.431  =  motion pointer 12 -3
+    0.154  *  Hold the top button for two seconds, keeping the remote still, then let go.
+    3.835  <  11 ff 07 00 00 d8 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # controls down: d8 (pointer hold)
+    3.837  =  hold pointer down
+    3.851  <  11 ff 07 10 00 01 ff ff 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 1 dy -1
+    3.851  =  motion pointer 1 -1
 ```
 
-That example was written by hand. No captures are in the repository yet.
+That is the start of `traces/08-hold-top.txt`, less some of its header. The files in
+`traces/` were recorded from the unit described at the top.
 
-The reply that identifies the individual unit is blanked before it is written. Nothing but
-the remote's own reports goes into a trace: no other keyboard, and nothing from the screen.
+Three things are kept out of a trace. The reply that identifies the individual unit is
+blanked before it is written. A reply to a request from any program but Spot is left out,
+with a note in its place, because that program may have asked for something private, such
+as the names of the computers the remote is paired with. And nothing but the remote's own
+reports is recorded: no other keyboard, and nothing from the screen.
 
 `./test.sh` plays every file in `traces/` back through Spot's decoder and checks that the
 `=` lines come out the same. A capture is therefore a test as well, and a port of the
@@ -218,6 +258,7 @@ decoder to another language can be checked against the same files.
 ## What is not known
 
 - Whether any of this holds for other firmware, or over the USB receiver.
+- What a double-click of the top button sends with no software running. It was not recorded.
 - What the remote's other features do. Spot has not needed them.
 - What Logitech's software does with the held top button to draw its own pointer. Spot
   reads the raw motion and draws the pointer itself.

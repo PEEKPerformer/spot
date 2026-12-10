@@ -24,6 +24,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
     /// the buttons, so the trace holds only what the person was asked to do.
     private var capturing = false
     private var captureOwns = false
+    /// When the last command of a capture came. A capture whose terminal has gone is ended.
+    private var captureTouched = Date()
 
     private var item: NSStatusItem!
     private var settingsWindow: NSWindow?
@@ -154,7 +156,13 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
             log("no slide change for 15 minutes after the talk: ending the session")
             self.stopSession()
         }
-        every(20) { [unowned self] in self.guardOwnership() }
+        every(20) { [unowned self] in
+            if self.capturing && Date().timeIntervalSince(self.captureTouched) > 45 {
+                log("capture: nothing heard from the command line, ending it")
+                self.endCapture()
+            }
+            self.guardOwnership()
+        }
         every(3) { [unowned self] in self.checkAccess() }
 
         for sig in [SIGINT, SIGTERM] {
@@ -576,6 +584,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
     }
 
     private func updateOwnership() {
+        // A capture routes the buttons itself, step by step.
+        if capturing { return }
         let own = shouldOwn
         let nav = own && store.settings.navKeys != .native
         remote.navDiverted = nav
@@ -1096,12 +1106,37 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
         guard !session.active, !capturing else { return }
         capturing = true
         captureOwns = false
+        captureTouched = Date()
         overlay.live = false
         log("capture: taking the remote from Logi Options+")
         OptionsPlus.stop { [weak self] in
             guard let self = self, self.capturing else { return }
+            self.remote.navDiverted = false
             if self.remote.owned { self.remote.setOwned(false) } else { self.remote.apply() }
         }
+    }
+
+    /// Route the buttons for the next step of a capture: "builtin" leaves them all with the
+    /// remote, "owned" takes what Spot takes by default, and "diverted" takes the Next and
+    /// Back clicks as well. Options+ stays stopped throughout: starting it again here would
+    /// put its conversation with the remote into the trace.
+    private func setCaptureMode(_ mode: String) {
+        guard capturing else { return }
+        captureOwns = mode != "builtin"
+        remote.navDiverted = mode == "diverted"
+        if remote.owned == captureOwns { remote.apply() } else { remote.setOwned(captureOwns) }
+    }
+
+    /// The report descriptor goes beside the traces, as rows of hex.
+    private func writeDescriptor() {
+        guard tracer.recording, let d = remote.hid.descriptor, !d.isEmpty else { return }
+        let rows = stride(from: 0, to: d.count, by: 16).map { at in
+            d[at..<min(at + 16, d.count)].map { String(format: "%02x", $0) }.joined(separator: " ")
+        }
+        let head = ["# The HID report descriptor of the Logitech Spotlight (046D:B503) over Bluetooth LE,",
+                    "# as macOS gives it: \(d.count) bytes. It lays out every report the remote sends and takes."]
+        let url = URL(fileURLWithPath: tracer.path).deletingLastPathComponent().appendingPathComponent("report-descriptor.hex")
+        try? ((head + rows).joined(separator: "\n") + "\n").write(to: url, atomically: true, encoding: .utf8)
     }
 
     private func endCapture() {
@@ -1109,8 +1144,12 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
         tracer.stop()
         capturing = false
         captureOwns = false
+        remote.navDiverted = false
         if shouldOwn {
+            // A capture that was cut off can leave the remote taken, with other routing.
+            let was = remote.owned
             updateOwnership()
+            if was { remote.apply() }
         } else {
             if remote.owned { remote.setOwned(false) }
             OptionsPlus.restore()
@@ -1120,7 +1159,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
 
     /// `path` arrives percent-encoded, because commands are split at spaces.
     private func startTrace(_ path: String, title: String) {
-        guard let plain = path.removingPercentEncoding else { return }
+        guard capturing, let plain = path.removingPercentEncoding else { return }
+        // So that the header lists them and the readings can name them. Asked before the
+        // file is open, and only if not known already.
+        if remote.connected { for id in [Feature.featureSet, Feature.name, Feature.firmware] { _ = try? remote.hid.index(of: id) } }
         let stamp = DateFormatter()
         stamp.dateFormat = "yyyy-MM-dd"
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
@@ -1130,7 +1172,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
             ("captured", "\(stamp.string(from: Date())) with Spot \(version)"),
             ("owned", remote.owned ? "yes" : "no"),
             ("next and back", remote.navDiverted ? "sent to software" : "typed by the remote"),
-        ], features: remote.hid.known)
+        ], features: remote.hid.known, own: HidPP.swId)
     }
 
     // MARK: commands and hot keys
@@ -1138,6 +1180,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
     @objc private func command(_ note: Notification) {
         let parts = ((note.object as? String) ?? "").split(separator: " ").map(String.init)
         guard let verb = parts.first else { return }
+        if verb.hasPrefix("capture.") || verb.hasPrefix("trace.") { captureTouched = Date() }
         switch verb {
         case "cursor.hide": setCursorHidden(true, "command")
         case "cursor.show": setCursorHidden(false, "command")
@@ -1152,8 +1195,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
         case "timecheck": timeCheck()
         case "nudge": testNudge()
         case "capture.begin": beginCapture()
-        case "capture.own": captureOwns = parts.count > 1 && parts[1] == "on"; updateOwnership()
-        case "capture.describe": remote.describeItself()
+        case "capture.mode": if parts.count > 1 { setCaptureMode(parts[1]) }
+        case "capture.describe":
+            remote.describeItself()
+            writeDescriptor()
+            tracer.note(Trace.allAsked)
         case "capture.buzz":
             let kind = parts.count > 1 ? parts[1] : "tap"
             remote.buzz(kind == "long" ? .long : kind == "short" ? .tick : Buzz(pulses: [], millis: [Buzz.one]))

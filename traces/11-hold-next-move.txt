@@ -1,0 +1,337 @@
+# Spot trace 1
+# what: Holding Next and moving: ink, and the zoom strength
+# device: Logitech Spotlight, 046D:B503, over Bluetooth LE
+# firmware: MPO 01.01 build 0032
+# captured: 2026-12-10 with Spot 0.1.0
+# owned: yes
+# next and back: typed by the remote
+# features: 0001=01 0003=02 0005=03 1000=06 1a00=09 1b04=07
+# lines: seconds, then < from the remote, > to the remote, * a note, = what Spot made of it
+
+    0.155  *  Hold Next, move the remote up and then down, then let go.
+    4.267  <  11 ff 07 00 00 da 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # controls down: da (next hold)
+    4.267  =  hold next down
+    4.268  <  11 ff 07 10 00 01 ff fc 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 1 dy -4
+    4.268  =  motion next 1 -4
+    4.282  <  11 ff 07 10 00 02 ff fa 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 2 dy -6
+    4.282  =  motion next 2 -6
+    4.282  <  11 ff 07 10 00 02 ff f8 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 2 dy -8
+    4.282  =  motion next 2 -8
+    4.297  <  11 ff 07 10 00 02 ff f6 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 2 dy -10
+    4.297  =  motion next 2 -10
+    4.312  <  11 ff 07 10 00 02 ff f5 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 2 dy -11
+    4.312  =  motion next 2 -11
+    4.312  <  11 ff 07 10 00 03 ff f4 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 3 dy -12
+    4.313  =  motion next 3 -12
+    4.326  <  11 ff 07 10 00 02 ff f4 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 2 dy -12
+    4.327  =  motion next 2 -12
+    4.327  <  11 ff 07 10 00 02 ff f3 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 2 dy -13
+    4.327  =  motion next 2 -13
+    4.342  <  11 ff 07 10 00 02 ff f2 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 2 dy -14
+    4.342  =  motion next 2 -14
+    4.357  <  11 ff 07 10 00 02 ff f2 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 2 dy -14
+    4.357  =  motion next 2 -14
+    4.372  <  11 ff 07 10 00 02 ff f0 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 2 dy -16
+    4.373  =  motion next 2 -16
+    4.373  <  11 ff 07 10 00 03 ff ef 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 3 dy -17
+    4.373  =  motion next 3 -17
+    4.387  <  11 ff 07 10 00 04 ff ef 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 4 dy -17
+    4.387  =  motion next 4 -17
+    4.402  <  11 ff 07 10 00 04 ff ef 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 4 dy -17
+    4.402  =  motion next 4 -17
+    4.402  <  11 ff 07 10 00 05 ff ed 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 5 dy -19
+    4.402  =  motion next 5 -19
+    4.417  <  11 ff 07 10 00 05 ff ec 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 5 dy -20
+    4.417  =  motion next 5 -20
+    4.432  <  11 ff 07 10 00 05 ff ea 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 5 dy -22
+    4.432  =  motion next 5 -22
+    4.432  <  11 ff 07 10 00 04 ff e9 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 4 dy -23
+    4.432  =  motion next 4 -23
+    4.447  <  11 ff 07 10 00 04 ff e8 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 4 dy -24
+    4.447  =  motion next 4 -24
+    4.462  <  11 ff 07 10 00 03 ff e7 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 3 dy -25
+    4.462  =  motion next 3 -25
+    4.462  <  11 ff 07 10 00 03 ff e6 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 3 dy -26
+    4.462  =  motion next 3 -26
+    4.477  <  11 ff 07 10 00 03 ff e5 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 3 dy -27
+    4.477  =  motion next 3 -27
+    4.492  <  11 ff 07 10 00 03 ff e4 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 3 dy -28
+    4.493  =  motion next 3 -28
+    4.493  <  11 ff 07 10 00 04 ff e2 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 4 dy -30
+    4.493  =  motion next 4 -30
+    4.507  <  11 ff 07 10 00 05 ff e1 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 5 dy -31
+    4.507  =  motion next 5 -31
+    4.537  <  11 ff 07 10 00 05 ff e0 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 5 dy -32
+    4.537  =  motion next 5 -32
+    4.537  <  11 ff 07 10 00 05 ff e0 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 5 dy -32
+    4.537  =  motion next 5 -32
+    4.552  <  11 ff 07 10 00 04 ff df 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 4 dy -33
+    4.552  =  motion next 4 -33
+    4.552  <  11 ff 07 10 00 05 ff e0 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 5 dy -32
+    4.552  =  motion next 5 -32
+    4.567  <  11 ff 07 10 00 05 ff e0 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 5 dy -32
+    4.567  =  motion next 5 -32
+    4.567  <  11 ff 07 10 00 05 ff e1 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 5 dy -31
+    4.567  =  motion next 5 -31
+    4.596  <  11 ff 07 10 00 04 ff e0 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 4 dy -32
+    4.596  =  motion next 4 -32
+    4.597  <  11 ff 07 10 00 05 ff df 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 5 dy -33
+    4.597  =  motion next 5 -33
+    4.612  <  11 ff 07 10 00 04 ff df 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 4 dy -33
+    4.613  =  motion next 4 -33
+    4.613  <  11 ff 07 10 00 03 ff e0 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 3 dy -32
+    4.613  =  motion next 3 -32
+    4.628  <  11 ff 07 10 00 04 ff e1 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 4 dy -31
+    4.628  =  motion next 4 -31
+    4.628  <  11 ff 07 10 00 04 ff e2 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 4 dy -30
+    4.628  =  motion next 4 -30
+    4.642  <  11 ff 07 10 00 04 ff e4 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 4 dy -28
+    4.643  =  motion next 4 -28
+    4.643  <  11 ff 07 10 00 04 ff e4 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 4 dy -28
+    4.643  =  motion next 4 -28
+    4.657  <  11 ff 07 10 00 05 ff e6 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 5 dy -26
+    4.658  =  motion next 5 -26
+    4.672  <  11 ff 07 10 00 05 ff e6 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 5 dy -26
+    4.672  =  motion next 5 -26
+    4.673  <  11 ff 07 10 00 05 ff e7 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 5 dy -25
+    4.673  =  motion next 5 -25
+    4.687  <  11 ff 07 10 00 06 ff e7 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 6 dy -25
+    4.687  =  motion next 6 -25
+    4.702  <  11 ff 07 10 00 05 ff e6 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 5 dy -26
+    4.702  =  motion next 5 -26
+    4.702  <  11 ff 07 10 00 06 ff e6 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 6 dy -26
+    4.702  =  motion next 6 -26
+    4.717  <  11 ff 07 10 00 06 ff e6 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 6 dy -26
+    4.717  =  motion next 6 -26
+    4.732  <  11 ff 07 10 00 07 ff e8 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 7 dy -24
+    4.732  =  motion next 7 -24
+    4.747  <  11 ff 07 10 00 05 ff ea 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 5 dy -22
+    4.748  =  motion next 5 -22
+    4.748  <  11 ff 07 10 00 04 ff eb 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 4 dy -21
+    4.748  =  motion next 4 -21
+    4.762  <  11 ff 07 10 00 04 ff ee 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 4 dy -18
+    4.763  =  motion next 4 -18
+    4.763  <  11 ff 07 10 00 03 ff ef 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 3 dy -17
+    4.763  =  motion next 3 -17
+    4.777  <  11 ff 07 10 00 02 ff ef 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 2 dy -17
+    4.778  =  motion next 2 -17
+    4.794  <  11 ff 07 10 00 02 ff ef 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 2 dy -17
+    4.794  =  motion next 2 -17
+    4.794  <  11 ff 07 10 00 02 ff ee 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 2 dy -18
+    4.794  =  motion next 2 -18
+    4.807  <  11 ff 07 10 00 02 ff ec 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 2 dy -20
+    4.807  =  motion next 2 -20
+    4.807  <  11 ff 07 10 00 03 ff ec 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 3 dy -20
+    4.807  =  motion next 3 -20
+    4.822  <  11 ff 07 10 00 03 ff eb 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 3 dy -21
+    4.822  =  motion next 3 -21
+    4.837  <  11 ff 07 10 00 03 ff ee 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 3 dy -18
+    4.837  =  motion next 3 -18
+    4.852  <  11 ff 07 10 00 03 ff f4 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 3 dy -12
+    4.852  =  motion next 3 -12
+    4.852  <  11 ff 07 10 00 02 ff f7 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 2 dy -9
+    4.852  =  motion next 2 -9
+    4.867  <  11 ff 07 10 00 03 ff fb 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 3 dy -5
+    4.867  =  motion next 3 -5
+    4.867  <  11 ff 07 10 00 02 ff fd 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 2 dy -3
+    4.867  =  motion next 2 -3
+    4.882  <  11 ff 07 10 00 01 ff fe 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 1 dy -2
+    4.882  =  motion next 1 -2
+    4.904  >  11 ff 07 2b 00 d8 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # how is control d8 (pointer hold) routed?
+    4.987  <  11 ff 07 10 ff f8 00 0b 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -8 dy 11
+    4.988  =  motion next -8 11
+    4.988  <  11 ff 07 2b 00 d8 11 00 00 00 00 00 00 00 00 00 00 00 00 00  # control d8 (pointer hold): sent to software, with raw motion
+    5.031  <  11 ff 07 10 ff f5 00 18 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -11 dy 24
+    5.031  =  motion next -11 24
+    5.032  <  11 ff 07 10 ff f6 00 19 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -10 dy 25
+    5.032  =  motion next -10 25
+    5.047  <  11 ff 07 10 ff f6 00 1c 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -10 dy 28
+    5.047  =  motion next -10 28
+    5.062  <  11 ff 07 10 ff f5 00 1d 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -11 dy 29
+    5.063  =  motion next -11 29
+    5.063  <  11 ff 07 10 ff f5 00 1e 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -11 dy 30
+    5.063  =  motion next -11 30
+    5.078  <  11 ff 07 10 ff f5 00 1f 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -11 dy 31
+    5.078  =  motion next -11 31
+    5.078  <  11 ff 07 10 ff f3 00 1f 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -13 dy 31
+    5.078  =  motion next -13 31
+    5.093  <  11 ff 07 10 ff f3 00 20 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -13 dy 32
+    5.093  =  motion next -13 32
+    5.107  <  11 ff 07 10 ff f3 00 21 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -13 dy 33
+    5.107  =  motion next -13 33
+    5.122  <  11 ff 07 10 ff f5 00 22 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -11 dy 34
+    5.122  =  motion next -11 34
+    5.122  <  11 ff 07 10 ff f6 00 24 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -10 dy 36
+    5.123  =  motion next -10 36
+    5.137  <  11 ff 07 10 ff f7 00 24 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -9 dy 36
+    5.137  =  motion next -9 36
+    5.137  <  11 ff 07 10 ff f8 00 23 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -8 dy 35
+    5.137  =  motion next -8 35
+    5.152  <  11 ff 07 10 ff f8 00 23 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -8 dy 35
+    5.152  =  motion next -8 35
+    5.167  <  11 ff 07 10 ff f9 00 23 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -7 dy 35
+    5.167  =  motion next -7 35
+    5.182  <  11 ff 07 10 ff fa 00 22 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -6 dy 34
+    5.182  =  motion next -6 34
+    5.182  <  11 ff 07 10 ff fc 00 23 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -4 dy 35
+    5.182  =  motion next -4 35
+    5.197  <  11 ff 07 10 ff fb 00 23 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -5 dy 35
+    5.197  =  motion next -5 35
+    5.213  <  11 ff 07 10 ff fc 00 24 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -4 dy 36
+    5.213  =  motion next -4 36
+    5.213  <  11 ff 07 10 ff fb 00 24 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -5 dy 36
+    5.213  =  motion next -5 36
+    5.227  <  11 ff 07 10 ff fb 00 24 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -5 dy 36
+    5.227  =  motion next -5 36
+    5.242  <  11 ff 07 10 ff fa 00 25 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -6 dy 37
+    5.242  =  motion next -6 37
+    5.243  <  11 ff 07 10 ff fa 00 25 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -6 dy 37
+    5.243  =  motion next -6 37
+    5.257  <  11 ff 07 10 ff fa 00 25 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -6 dy 37
+    5.257  =  motion next -6 37
+    5.272  <  11 ff 07 10 ff fc 00 26 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -4 dy 38
+    5.272  =  motion next -4 38
+    5.272  <  11 ff 07 10 ff fd 00 27 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -3 dy 39
+    5.272  =  motion next -3 39
+    5.287  <  11 ff 07 10 ff fe 00 2a 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -2 dy 42
+    5.287  =  motion next -2 42
+    5.287  <  11 ff 07 10 ff ff 00 2b 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -1 dy 43
+    5.287  =  motion next -1 43
+    5.302  <  11 ff 07 10 ff ff 00 2e 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -1 dy 46
+    5.302  =  motion next -1 46
+    5.317  <  11 ff 07 10 00 00 00 2f 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 0 dy 47
+    5.317  =  motion next 0 47
+    5.332  <  11 ff 07 10 ff fe 00 31 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -2 dy 49
+    5.332  =  motion next -2 49
+    5.332  <  11 ff 07 10 ff fe 00 32 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -2 dy 50
+    5.332  =  motion next -2 50
+    5.361  <  11 ff 07 10 ff fd 00 32 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -3 dy 50
+    5.362  =  motion next -3 50
+    5.363  <  11 ff 07 10 ff fd 00 33 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -3 dy 51
+    5.363  =  motion next -3 51
+    5.378  <  11 ff 07 10 ff ff 00 36 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -1 dy 54
+    5.379  =  motion next -1 54
+    5.379  <  11 ff 07 10 ff ff 00 37 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -1 dy 55
+    5.379  =  motion next -1 55
+    5.393  <  11 ff 07 10 00 01 00 3b 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 1 dy 59
+    5.394  =  motion next 1 59
+    5.394  <  11 ff 07 10 00 00 00 3d 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 0 dy 61
+    5.394  =  motion next 0 61
+    5.408  <  11 ff 07 10 00 00 00 40 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 0 dy 64
+    5.408  =  motion next 0 64
+    5.408  <  11 ff 07 10 00 00 00 40 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 0 dy 64
+    5.408  =  motion next 0 64
+    5.422  <  11 ff 07 10 ff ff 00 42 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -1 dy 66
+    5.422  =  motion next -1 66
+    5.437  <  11 ff 07 10 ff fd 00 43 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -3 dy 67
+    5.437  =  motion next -3 67
+    5.452  <  11 ff 07 10 ff fb 00 42 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -5 dy 66
+    5.452  =  motion next -5 66
+    5.467  <  11 ff 07 10 ff f9 00 43 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -7 dy 67
+    5.467  =  motion next -7 67
+    5.467  <  11 ff 07 10 ff fa 00 43 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -6 dy 67
+    5.467  =  motion next -6 67
+    5.482  <  11 ff 07 10 ff fa 00 3f 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -6 dy 63
+    5.482  =  motion next -6 63
+    5.482  <  11 ff 07 10 ff fc 00 3c 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -4 dy 60
+    5.482  =  motion next -4 60
+    5.497  <  11 ff 07 10 ff fc 00 38 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -4 dy 56
+    5.497  =  motion next -4 56
+    5.512  <  11 ff 07 10 ff fe 00 35 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -2 dy 53
+    5.512  =  motion next -2 53
+    5.512  <  11 ff 07 10 ff ff 00 31 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -1 dy 49
+    5.512  =  motion next -1 49
+    5.527  <  11 ff 07 10 00 00 00 2f 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 0 dy 47
+    5.527  =  motion next 0 47
+    5.542  <  11 ff 07 10 00 01 00 2f 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 1 dy 47
+    5.542  =  motion next 1 47
+    5.543  <  11 ff 07 10 00 02 00 2e 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 2 dy 46
+    5.543  =  motion next 2 46
+    5.557  <  11 ff 07 10 00 01 00 2d 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 1 dy 45
+    5.558  =  motion next 1 45
+    5.558  <  11 ff 07 10 00 01 00 2a 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 1 dy 42
+    5.558  =  motion next 1 42
+    5.576  <  11 ff 07 10 00 02 00 27 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 2 dy 39
+    5.576  =  motion next 2 39
+    5.587  <  11 ff 07 10 00 01 00 23 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 1 dy 35
+    5.587  =  motion next 1 35
+    5.603  <  11 ff 07 10 00 01 00 1f 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 1 dy 31
+    5.603  =  motion next 1 31
+    5.603  <  11 ff 07 10 00 02 00 1c 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 2 dy 28
+    5.603  =  motion next 2 28
+    5.616  <  11 ff 07 10 00 03 00 18 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 3 dy 24
+    5.616  =  motion next 3 24
+    5.617  <  11 ff 07 10 00 04 00 16 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 4 dy 22
+    5.617  =  motion next 4 22
+    5.632  <  11 ff 07 10 00 06 00 13 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 6 dy 19
+    5.632  =  motion next 6 19
+    5.647  <  11 ff 07 10 00 06 00 11 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 6 dy 17
+    5.648  =  motion next 6 17
+    5.663  <  11 ff 07 10 00 05 00 0f 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 5 dy 15
+    5.663  =  motion next 5 15
+    5.663  <  11 ff 07 10 00 05 00 0c 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 5 dy 12
+    5.663  =  motion next 5 12
+    5.677  <  11 ff 07 10 00 05 00 0a 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 5 dy 10
+    5.678  =  motion next 5 10
+    5.678  <  11 ff 07 10 00 03 00 09 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 3 dy 9
+    5.678  =  motion next 3 9
+    5.692  <  11 ff 07 10 00 03 00 08 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 3 dy 8
+    5.692  =  motion next 3 8
+    5.707  <  11 ff 07 10 00 03 00 08 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 3 dy 8
+    5.707  =  motion next 3 8
+    5.736  <  11 ff 07 10 00 04 00 07 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 4 dy 7
+    5.736  =  motion next 4 7
+    5.737  <  11 ff 07 10 00 05 00 07 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 5 dy 7
+    5.737  =  motion next 5 7
+    5.752  <  11 ff 07 10 00 04 00 06 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 4 dy 6
+    5.752  =  motion next 4 6
+    5.752  <  11 ff 07 10 00 05 00 05 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 5 dy 5
+    5.752  =  motion next 5 5
+    5.767  <  11 ff 07 10 00 05 00 04 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 5 dy 4
+    5.767  =  motion next 5 4
+    5.767  <  11 ff 07 10 00 04 00 02 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 4 dy 2
+    5.768  =  motion next 4 2
+    5.782  <  11 ff 07 10 00 03 00 01 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 3 dy 1
+    5.782  =  motion next 3 1
+    5.782  <  11 ff 07 10 00 03 ff ff 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 3 dy -1
+    5.783  =  motion next 3 -1
+    5.797  <  11 ff 07 10 00 02 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 2 dy 0
+    5.797  =  motion next 2 0
+    5.812  <  11 ff 07 10 00 02 ff ff 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 2 dy -1
+    5.813  =  motion next 2 -1
+    5.813  <  11 ff 07 10 00 03 ff ff 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 3 dy -1
+    5.813  =  motion next 3 -1
+    5.827  <  11 ff 07 10 00 03 ff ff 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 3 dy -1
+    5.827  =  motion next 3 -1
+    5.827  <  11 ff 07 10 00 03 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 3 dy 0
+    5.828  =  motion next 3 0
+    5.842  <  11 ff 07 10 00 04 ff ff 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 4 dy -1
+    5.842  =  motion next 4 -1
+    5.857  <  11 ff 07 10 00 03 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 3 dy 0
+    5.857  =  motion next 3 0
+    5.872  <  11 ff 07 10 00 03 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 3 dy 0
+    5.872  =  motion next 3 0
+    5.872  <  11 ff 07 10 00 04 00 01 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 4 dy 1
+    5.872  =  motion next 4 1
+    5.887  <  11 ff 07 10 00 03 00 01 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 3 dy 1
+    5.887  =  motion next 3 1
+    5.887  <  11 ff 07 10 00 05 00 02 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 5 dy 2
+    5.887  =  motion next 5 2
+    5.902  <  11 ff 07 10 00 04 00 02 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 4 dy 2
+    5.902  =  motion next 4 2
+    5.917  <  11 ff 07 10 00 04 00 01 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 4 dy 1
+    5.917  =  motion next 4 1
+    5.932  <  11 ff 07 10 00 05 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 5 dy 0
+    5.933  =  motion next 5 0
+    5.933  <  11 ff 07 10 00 04 ff ff 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 4 dy -1
+    5.933  =  motion next 4 -1
+    5.948  <  11 ff 07 10 00 05 ff fc 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 5 dy -4
+    5.948  =  motion next 5 -4
+    5.948  <  11 ff 07 10 00 04 ff fb 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 4 dy -5
+    5.948  =  motion next 4 -5
+    5.976  <  11 ff 07 10 00 01 ff f9 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 1 dy -7
+    5.976  =  motion next 1 -7
+    5.977  <  11 ff 07 10 ff fe ff f6 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -2 dy -10
+    5.977  =  motion next -2 -10
+    5.992  <  11 ff 07 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # controls: all up
+    5.992  =  hold next up

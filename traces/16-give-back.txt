@@ -1,0 +1,24 @@
+# Spot trace 1
+# what: Spot gives the buttons back
+# device: Logitech Spotlight, 046D:B503, over Bluetooth LE
+# firmware: MPO 01.01 build 0032
+# captured: 2026-12-10 with Spot 0.1.0
+# owned: yes
+# next and back: sent to software
+# features: 0001=01 0003=02 0005=03 1000=06 1a00=09 1b04=07
+# lines: seconds, then < from the remote, > to the remote, * a note, = what Spot made of it
+
+    0.154  *  Nothing to do.
+    0.309  >  11 ff 07 3b 00 d8 22 00 00 00 00 00 00 00 00 00 00 00 00 00  # route control d8 (pointer hold), flags 22: left to the remote
+    0.378  <  11 ff 07 3b 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # routing accepted
+    0.378  >  11 ff 07 3b 00 da 22 00 00 00 00 00 00 00 00 00 00 00 00 00  # route control da (next hold), flags 22: left to the remote
+    0.408  <  11 ff 07 3b 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # routing accepted
+    0.408  >  11 ff 07 3b 00 dc 22 00 00 00 00 00 00 00 00 00 00 00 00 00  # route control dc (back hold), flags 22: left to the remote
+    0.484  <  11 ff 07 3b 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # routing accepted
+    0.484  >  11 ff 07 3b 00 df 02 00 00 00 00 00 00 00 00 00 00 00 00 00  # route control df (pointer double-click), flags 02: left to the remote
+    0.514  <  11 ff 07 3b 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # routing accepted
+    0.514  >  11 ff 07 3b 00 d9 02 00 00 00 00 00 00 00 00 00 00 00 00 00  # route control d9 (next click), flags 02: left to the remote
+    0.543  <  11 ff 07 3b 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # routing accepted
+    0.544  >  11 ff 07 3b 00 db 02 00 00 00 00 00 00 00 00 00 00 00 00 00  # route control db (back click), flags 02: left to the remote
+    0.573  <  11 ff 07 3b 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # routing accepted
+    0.575  *  owned: no

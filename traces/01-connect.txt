@@ -1,0 +1,132 @@
+# Spot trace 1
+# what: What Spot asks the remote when it connects, and what the remote says about itself
+# device: Logitech Spotlight, 046D:B503, over Bluetooth LE
+# firmware: MPO 01.01 build 0032
+# captured: 2026-12-10 with Spot 0.1.0
+# owned: no
+# next and back: typed by the remote
+# features: 0001=01 0003=02 0005=03 1000=06 1a00=09 1b04=07
+# lines: seconds, then < from the remote, > to the remote, * a note, = what Spot made of it
+
+    0.003  *  Nothing to do.
+    0.003  >  11 ff 00 0b 00 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # which index has feature 0001?
+    0.371  <  11 ff 00 0b 01 00 01 00 00 00 00 00 00 00 00 00 00 00 00 00  # index 01
+    0.371  >  11 ff 00 0b 00 03 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # which index has feature 0003?
+    0.400  <  11 ff 00 0b 02 00 02 00 00 00 00 00 00 00 00 00 00 00 00 00  # index 02
+    0.400  >  11 ff 00 0b 00 05 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # which index has feature 0005?
+    0.429  <  11 ff 00 0b 03 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # index 03
+    0.430  >  11 ff 00 0b 10 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # which index has feature 1000?
+    0.470  <  11 ff 00 0b 06 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # index 06
+    0.470  >  11 ff 00 0b 1a 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # which index has feature 1a00?
+    0.835  <  11 ff 00 0b 09 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # index 09
+    0.836  >  11 ff 00 0b 1b 04 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # which index has feature 1b04?
+    0.865  <  11 ff 00 0b 07 00 03 00 00 00 00 00 00 00 00 00 00 00 00 00  # index 07
+    0.865  >  11 ff 00 0b 22 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # which index has feature 2201?
+    0.895  <  11 ff 00 0b 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # not on this remote
+    0.895  >  11 ff 00 1b 00 00 5a 00 00 00 00 00 00 00 00 00 00 00 00 00  # ping
+    0.925  <  11 ff 00 1b 04 18 5a 00 00 00 00 00 00 00 00 00 00 00 00 00  # ping answered: protocol 4, target software 24
+    0.925  >  11 ff 06 0b 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # battery?
+    0.955  <  11 ff 06 0b 4b 32 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # battery 75%, status 0
+    0.955  >  11 ff 02 0b 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # how many firmware parts?
+    0.985  <  11 ff 02 0b 03 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # 3 firmware parts (the unit's id is blanked)
+    0.985  >  11 ff 02 1b 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # firmware part 0?
+    1.015  <  11 ff 02 1b 01 42 4f 54 26 01 00 15 00 00 00 7a 26 6f d5 00  # bootloader firmware: BOT 26.01 build 0015
+    1.015  >  11 ff 02 1b 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # firmware part 1?
+    1.045  <  11 ff 02 1b 00 4d 50 4f 01 01 00 32 01 b5 03 7a 26 6f d5 00  # main firmware: MPO 01.01 build 0032
+    1.045  >  11 ff 02 1b 02 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # firmware part 2?
+    1.075  <  11 ff 02 1b 05 00 00 00 00 00 00 5a 00 00 00 00 00 00 00 00  # radio stack firmware: 00.00 build 005a
+    1.075  >  11 ff 01 0b 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # how many features?
+    1.105  <  11 ff 01 0b 1a 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # 26 features after Root
+    1.105  >  11 ff 01 1b 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # which feature has index 00?
+    1.135  <  11 ff 01 1b 00 00 00 01 00 00 00 00 00 00 00 00 00 00 00 00  # feature 0000 (Root), version 1
+    1.136  >  11 ff 01 1b 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # which feature has index 01?
+    1.165  <  11 ff 01 1b 00 01 00 01 00 00 00 00 00 00 00 00 00 00 00 00  # feature 0001 (FeatureSet), version 1
+    1.165  >  11 ff 01 1b 02 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # which feature has index 02?
+    1.195  <  11 ff 01 1b 00 03 00 02 00 00 00 00 00 00 00 00 00 00 00 00  # feature 0003 (DeviceFwVersion), version 2
+    1.195  >  11 ff 01 1b 03 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # which feature has index 03?
+    1.225  <  11 ff 01 1b 00 05 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # feature 0005 (DeviceName), version 0
+    1.225  >  11 ff 01 1b 04 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # which feature has index 04?
+    1.255  <  11 ff 01 1b 1d 4b 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # feature 1d4b (WirelessDeviceStatus), version 0
+    1.255  >  11 ff 01 1b 05 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # which feature has index 05?
+    1.285  <  11 ff 01 1b 00 20 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # feature 0020 (ConfigChange), version 0
+    1.286  >  11 ff 01 1b 06 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # which feature has index 06?
+    1.330  <  11 ff 01 1b 10 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # feature 1000 (BatteryStatus), version 0
+    1.330  >  11 ff 01 1b 07 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # which feature has index 07?
+    1.360  <  11 ff 01 1b 1b 04 00 03 00 00 00 00 00 00 00 00 00 00 00 00  # feature 1b04 (ReprogControlsV4), version 3
+    1.360  >  11 ff 01 1b 08 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # which feature has index 08?
+    1.390  <  11 ff 01 1b 20 05 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # feature 2005, version 0
+    1.390  >  11 ff 01 1b 09 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # which feature has index 09?
+    1.420  <  11 ff 01 1b 1a 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # feature 1a00 (PresenterControl), version 0
+    1.420  >  11 ff 01 1b 0a 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # which feature has index 0a?
+    1.450  <  11 ff 01 1b 22 05 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # feature 2205 (PointerSpeed), version 0
+    1.450  >  11 ff 01 1b 0b 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # which feature has index 0b?
+    1.495  <  11 ff 01 1b 18 70 60 00 00 00 00 00 00 00 00 00 00 00 00 00  # feature 1870, version 0, hidden, engineering
+    1.495  >  11 ff 01 1b 0c 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # which feature has index 0c?
+    1.525  <  11 ff 01 1b 1a 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # feature 1a01 (Sensor3D), version 0
+    1.525  >  11 ff 01 1b 0d 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # which feature has index 0d?
+    1.555  <  11 ff 01 1b 00 c2 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # feature 00c2 (DfuControlSigned), version 0
+    1.555  >  11 ff 01 1b 0e 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # which feature has index 0e?
+    1.585  <  11 ff 01 1b 18 03 60 00 00 00 00 00 00 00 00 00 00 00 00 00  # feature 1803, version 0, hidden, engineering
+    1.585  >  11 ff 01 1b 0f 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # which feature has index 0f?
+    1.615  <  11 ff 01 1b 18 05 60 00 00 00 00 00 00 00 00 00 00 00 00 00  # feature 1805, version 0, hidden, engineering
+    1.615  >  11 ff 01 1b 10 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # which feature has index 10?
+    1.645  <  11 ff 01 1b 18 06 60 00 00 00 00 00 00 00 00 00 00 00 00 00  # feature 1806, version 0, hidden, engineering
+    1.645  >  11 ff 01 1b 11 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # which feature has index 11?
+    1.675  <  11 ff 01 1b 18 11 60 00 00 00 00 00 00 00 00 00 00 00 00 00  # feature 1811, version 0, hidden, engineering
+    1.675  >  11 ff 01 1b 12 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # which feature has index 12?
+    1.719  <  11 ff 01 1b 18 30 60 00 00 00 00 00 00 00 00 00 00 00 00 00  # feature 1830, version 0, hidden, engineering
+    1.720  >  11 ff 01 1b 13 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # which feature has index 13?
+    1.750  <  11 ff 01 1b 18 90 60 00 00 00 00 00 00 00 00 00 00 00 00 00  # feature 1890, version 0, hidden, engineering
+    1.750  >  11 ff 01 1b 14 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # which feature has index 14?
+    1.780  <  11 ff 01 1b 18 91 60 00 00 00 00 00 00 00 00 00 00 00 00 00  # feature 1891, version 0, hidden, engineering
+    1.780  >  11 ff 01 1b 15 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # which feature has index 15?
+    1.810  <  11 ff 01 1b 18 a1 60 00 00 00 00 00 00 00 00 00 00 00 00 00  # feature 18a1, version 0, hidden, engineering
+    1.811  >  11 ff 01 1b 16 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # which feature has index 16?
+    1.840  <  11 ff 01 1b 1d f3 60 00 00 00 00 00 00 00 00 00 00 00 00 00  # feature 1df3, version 0, hidden, engineering
+    1.840  >  11 ff 01 1b 17 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # which feature has index 17?
+    1.870  <  11 ff 01 1b 1e 00 40 00 00 00 00 00 00 00 00 00 00 00 00 00  # feature 1e00 (EnableHiddenFeatures), version 0, hidden
+    1.870  >  11 ff 01 1b 18 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # which feature has index 18?
+    1.900  <  11 ff 01 1b 1e b0 60 00 00 00 00 00 00 00 00 00 00 00 00 00  # feature 1eb0, version 0, hidden, engineering
+    1.900  >  11 ff 01 1b 19 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # which feature has index 19?
+    1.930  <  11 ff 01 1b 18 61 60 00 00 00 00 00 00 00 00 00 00 00 00 00  # feature 1861, version 0, hidden, engineering
+    1.930  >  11 ff 01 1b 1a 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # which feature has index 1a?
+    1.960  <  11 ff 01 1b 18 50 60 00 00 00 00 00 00 00 00 00 00 00 00 00  # feature 1850, version 0, hidden, engineering
+    1.960  >  11 ff 03 0b 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # how long is the name?
+    1.990  <  11 ff 03 0b 09 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # the name has 9 characters
+    1.990  >  11 ff 03 1b 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # the name from character 0?
+    2.020  <  11 ff 03 1b 53 50 4f 54 4c 49 47 48 54 00 00 00 00 00 00 00  # name: SPOTLIGHT
+    2.020  >  11 ff 03 2b 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # what kind of device?
+    2.050  <  11 ff 03 2b 06 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # device type 6
+    2.051  >  11 ff 07 0b 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # how many controls?
+    2.080  <  11 ff 07 0b 07 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # 7 controls
+    2.080  >  11 ff 07 1b 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # describe control number 0
+    2.110  <  11 ff 07 1b 00 50 00 38 34 00 00 00 00 00 00 00 00 00 00 00  # control 50 (pointer click), task 38, abilities 34
+    2.110  >  11 ff 07 1b 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # describe control number 1
+    2.140  <  11 ff 07 1b 00 d8 00 b7 34 00 00 00 01 00 00 00 00 00 00 00  # control d8 (pointer hold), task b7, abilities 34, can send raw motion
+    2.140  >  11 ff 07 1b 02 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # describe control number 2
+    2.170  <  11 ff 07 1b 00 df 00 be 34 00 00 00 00 00 00 00 00 00 00 00  # control df (pointer double-click), task be, abilities 34
+    2.170  >  11 ff 07 1b 03 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # describe control number 3
+    2.200  <  11 ff 07 1b 00 d9 00 b6 34 00 00 00 00 00 00 00 00 00 00 00  # control d9 (next click), task b6, abilities 34
+    2.200  >  11 ff 07 1b 04 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # describe control number 4
+    2.230  <  11 ff 07 1b 00 da 00 bc 34 00 00 00 01 00 00 00 00 00 00 00  # control da (next hold), task bc, abilities 34, can send raw motion
+    2.230  >  11 ff 07 1b 05 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # describe control number 5
+    2.260  <  11 ff 07 1b 00 db 00 b8 34 00 00 00 00 00 00 00 00 00 00 00  # control db (back click), task b8, abilities 34
+    2.260  >  11 ff 07 1b 06 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # describe control number 6
+    2.290  <  11 ff 07 1b 00 dc 00 bd 34 00 00 00 01 00 00 00 00 00 00 00  # control dc (back hold), task bd, abilities 34, can send raw motion
+    2.290  >  11 ff 07 2b 00 50 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # how is control 50 (pointer click) routed?
+    2.320  <  11 ff 07 2b 00 50 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # control 50 (pointer click): left to the remote
+    2.320  >  11 ff 07 2b 00 d8 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # how is control d8 (pointer hold) routed?
+    2.350  <  11 ff 07 2b 00 d8 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # control d8 (pointer hold): left to the remote
+    2.350  >  11 ff 07 2b 00 df 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # how is control df (pointer double-click) routed?
+    2.395  <  11 ff 07 2b 00 df 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # control df (pointer double-click): left to the remote
+    2.395  >  11 ff 07 2b 00 d9 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # how is control d9 (next click) routed?
+    2.425  <  11 ff 07 2b 00 d9 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # control d9 (next click): left to the remote
+    2.425  >  11 ff 07 2b 00 da 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # how is control da (next hold) routed?
+    2.455  <  11 ff 07 2b 00 da 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # control da (next hold): left to the remote
+    2.455  >  11 ff 07 2b 00 db 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # how is control db (back click) routed?
+    2.485  <  11 ff 07 2b 00 db 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # control db (back click): left to the remote
+    2.485  >  11 ff 07 2b 00 dc 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # how is control dc (back hold) routed?
+    2.515  <  11 ff 07 2b 00 dc 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # control dc (back hold): left to the remote
+    2.515  >  11 ff 07 2b 00 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # how is control 01 routed?
+    2.545  <  11 ff ff 07 2b 02 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # error 2 for feature index 07, function 2
+    2.546  *  that is everything Spot asked

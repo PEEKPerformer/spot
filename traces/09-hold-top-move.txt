@@ -1,0 +1,605 @@
+# Spot trace 1
+# what: Holding the top button and moving: the pointer
+# device: Logitech Spotlight, 046D:B503, over Bluetooth LE
+# firmware: MPO 01.01 build 0032
+# captured: 2026-12-10 with Spot 0.1.0
+# owned: yes
+# next and back: typed by the remote
+# features: 0001=01 0003=02 0005=03 1000=06 1a00=09 1b04=07
+# lines: seconds, then < from the remote, > to the remote, * a note, = what Spot made of it
+
+    0.155  *  Hold the top button, draw one slow circle in the air, then let go.
+    2.923  >  11 ff 00 1b 00 00 5a 00 00 00 00 00 00 00 00 00 00 00 00 00  # ping
+    3.126  <  11 ff 00 1b 04 18 5a 00 00 00 00 00 00 00 00 00 00 00 00 00  # ping answered: protocol 4, target software 24
+    4.024  <  11 ff 07 00 00 d8 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # controls down: d8 (pointer hold)
+    4.025  =  hold pointer down
+    4.100  <  11 ff 07 10 00 00 00 01 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 0 dy 1
+    4.100  =  motion pointer 0 1
+    4.116  <  11 ff 07 10 00 00 00 01 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 0 dy 1
+    4.116  =  motion pointer 0 1
+    4.205  <  11 ff 07 10 ff ff 00 01 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -1 dy 1
+    4.205  =  motion pointer -1 1
+    4.310  <  11 ff 07 10 ff f9 00 03 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -7 dy 3
+    4.310  =  motion pointer -7 3
+    4.311  <  11 ff 07 10 ff f9 00 02 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -7 dy 2
+    4.311  =  motion pointer -7 2
+    4.326  <  11 ff 07 10 ff f9 00 03 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -7 dy 3
+    4.326  =  motion pointer -7 3
+    4.327  <  11 ff 07 10 ff f7 00 04 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -9 dy 4
+    4.327  =  motion pointer -9 4
+    4.342  <  11 ff 07 10 ff f7 00 03 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -9 dy 3
+    4.342  =  motion pointer -9 3
+    4.342  <  11 ff 07 10 ff f5 00 03 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -11 dy 3
+    4.342  =  motion pointer -11 3
+    4.356  <  11 ff 07 10 ff f5 00 04 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -11 dy 4
+    4.357  =  motion pointer -11 4
+    4.357  <  11 ff 07 10 ff f4 00 04 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -12 dy 4
+    4.357  =  motion pointer -12 4
+    4.371  <  11 ff 07 10 ff f4 00 04 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -12 dy 4
+    4.371  =  motion pointer -12 4
+    4.386  <  11 ff 07 10 ff f5 00 03 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -11 dy 3
+    4.386  =  motion pointer -11 3
+    4.386  <  11 ff 07 10 ff f6 00 03 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -10 dy 3
+    4.386  =  motion pointer -10 3
+    4.415  <  11 ff 07 10 ff f7 00 03 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -9 dy 3
+    4.415  =  motion pointer -9 3
+    4.416  <  11 ff 07 10 ff f9 00 03 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -7 dy 3
+    4.416  =  motion pointer -7 3
+    4.431  <  11 ff 07 10 ff fa 00 02 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -6 dy 2
+    4.431  =  motion pointer -6 2
+    4.431  <  11 ff 07 10 ff fa 00 02 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -6 dy 2
+    4.431  =  motion pointer -6 2
+    4.446  <  11 ff 07 10 ff fb 00 01 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -5 dy 1
+    4.446  =  motion pointer -5 1
+    4.446  <  11 ff 07 10 ff fb 00 02 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -5 dy 2
+    4.446  =  motion pointer -5 2
+    4.461  <  11 ff 07 10 ff fb 00 01 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -5 dy 1
+    4.461  =  motion pointer -5 1
+    4.476  <  11 ff 07 10 ff fc 00 01 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -4 dy 1
+    4.476  =  motion pointer -4 1
+    4.477  <  11 ff 07 10 ff fb 00 01 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -5 dy 1
+    4.477  =  motion pointer -5 1
+    4.491  <  11 ff 07 10 ff fc 00 01 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -4 dy 1
+    4.491  =  motion pointer -4 1
+    4.506  <  11 ff 07 10 ff fd 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -3 dy 0
+    4.506  =  motion pointer -3 0
+    4.506  <  11 ff 07 10 ff fe 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -2 dy 0
+    4.507  =  motion pointer -2 0
+    4.521  <  11 ff 07 10 ff fe 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -2 dy 0
+    4.521  =  motion pointer -2 0
+    4.536  <  11 ff 07 10 ff ff 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -1 dy 0
+    4.536  =  motion pointer -1 0
+    4.536  <  11 ff 07 10 ff ff 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -1 dy 0
+    4.536  =  motion pointer -1 0
+    4.624  <  11 ff 07 10 ff ff ff ff 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -1 dy -1
+    4.625  =  motion pointer -1 -1
+    4.656  <  11 ff 07 10 ff ff ff ff 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -1 dy -1
+    4.656  =  motion pointer -1 -1
+    4.745  <  11 ff 07 10 ff fe ff fd 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -2 dy -3
+    4.745  =  motion pointer -2 -3
+    4.746  <  11 ff 07 10 ff ff ff fc 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -1 dy -4
+    4.746  =  motion pointer -1 -4
+    4.761  <  11 ff 07 10 ff ff ff fb 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -1 dy -5
+    4.761  =  motion pointer -1 -5
+    4.776  <  11 ff 07 10 ff fe ff fc 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -2 dy -4
+    4.776  =  motion pointer -2 -4
+    4.776  <  11 ff 07 10 ff ff ff fc 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -1 dy -4
+    4.776  =  motion pointer -1 -4
+    4.791  <  11 ff 07 10 00 00 ff fc 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 0 dy -4
+    4.791  =  motion pointer 0 -4
+    4.806  <  11 ff 07 10 ff ff ff fc 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -1 dy -4
+    4.806  =  motion pointer -1 -4
+    4.806  <  11 ff 07 10 00 00 ff fc 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 0 dy -4
+    4.806  =  motion pointer 0 -4
+    4.821  <  11 ff 07 10 00 00 ff fb 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 0 dy -5
+    4.821  =  motion pointer 0 -5
+    4.821  <  11 ff 07 10 00 00 ff fc 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 0 dy -4
+    4.821  =  motion pointer 0 -4
+    4.836  <  11 ff 07 10 00 00 ff fb 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 0 dy -5
+    4.836  =  motion pointer 0 -5
+    4.851  <  11 ff 07 10 00 00 ff fb 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 0 dy -5
+    4.851  =  motion pointer 0 -5
+    4.866  <  11 ff 07 10 00 00 ff fa 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 0 dy -6
+    4.866  =  motion pointer 0 -6
+    4.866  <  11 ff 07 10 00 01 ff f9 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 1 dy -7
+    4.866  =  motion pointer 1 -7
+    4.881  <  11 ff 07 10 00 00 ff f9 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 0 dy -7
+    4.882  =  motion pointer 0 -7
+    4.882  <  11 ff 07 10 00 01 ff f9 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 1 dy -7
+    4.882  =  motion pointer 1 -7
+    4.896  <  11 ff 07 10 00 00 ff f9 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 0 dy -7
+    4.896  =  motion pointer 0 -7
+    4.911  <  11 ff 07 10 00 01 ff f9 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 1 dy -7
+    4.911  =  motion pointer 1 -7
+    4.926  <  11 ff 07 10 00 00 ff f8 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 0 dy -8
+    4.927  =  motion pointer 0 -8
+    4.927  <  11 ff 07 10 00 01 ff f8 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 1 dy -8
+    4.927  =  motion pointer 1 -8
+    4.941  <  11 ff 07 10 00 01 ff f8 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 1 dy -8
+    4.942  =  motion pointer 1 -8
+    4.942  <  11 ff 07 10 00 02 ff f8 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 2 dy -8
+    4.942  =  motion pointer 2 -8
+    4.957  <  11 ff 07 10 00 02 ff f7 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 2 dy -9
+    4.957  =  motion pointer 2 -9
+    4.971  <  11 ff 07 10 00 03 ff f8 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 3 dy -8
+    4.971  =  motion pointer 3 -8
+    4.986  <  11 ff 07 10 00 02 ff f8 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 2 dy -8
+    4.986  =  motion pointer 2 -8
+    4.986  <  11 ff 07 10 00 03 ff f7 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 3 dy -9
+    4.986  =  motion pointer 3 -9
+    5.001  <  11 ff 07 10 00 02 ff f8 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 2 dy -8
+    5.001  =  motion pointer 2 -8
+    5.001  <  11 ff 07 10 00 02 ff f8 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 2 dy -8
+    5.001  =  motion pointer 2 -8
+    5.030  <  11 ff 07 10 00 01 ff f8 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 1 dy -8
+    5.030  =  motion pointer 1 -8
+    5.031  <  11 ff 07 10 ff ff ff fa 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -1 dy -6
+    5.031  =  motion pointer -1 -6
+    5.046  <  11 ff 07 10 ff ff ff f9 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -1 dy -7
+    5.046  =  motion pointer -1 -7
+    5.046  <  11 ff 07 10 ff fe ff f9 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -2 dy -7
+    5.046  =  motion pointer -2 -7
+    5.061  <  11 ff 07 10 ff ff ff f9 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -1 dy -7
+    5.061  =  motion pointer -1 -7
+    5.076  <  11 ff 07 10 00 00 ff f8 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 0 dy -8
+    5.076  =  motion pointer 0 -8
+    5.076  <  11 ff 07 10 00 01 ff f7 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 1 dy -9
+    5.076  =  motion pointer 1 -9
+    5.091  <  11 ff 07 10 00 02 ff f7 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 2 dy -9
+    5.091  =  motion pointer 2 -9
+    5.091  <  11 ff 07 10 00 04 ff f7 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 4 dy -9
+    5.091  =  motion pointer 4 -9
+    5.106  <  11 ff 07 10 00 05 ff f7 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 5 dy -9
+    5.106  =  motion pointer 5 -9
+    5.121  <  11 ff 07 10 00 08 ff f8 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 8 dy -8
+    5.121  =  motion pointer 8 -8
+    5.136  <  11 ff 07 10 00 08 ff f8 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 8 dy -8
+    5.136  =  motion pointer 8 -8
+    5.136  <  11 ff 07 10 00 09 ff f9 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 9 dy -7
+    5.136  =  motion pointer 9 -7
+    5.151  <  11 ff 07 10 00 08 ff f9 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 8 dy -7
+    5.151  =  motion pointer 8 -7
+    5.151  <  11 ff 07 10 00 08 ff f9 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 8 dy -7
+    5.151  =  motion pointer 8 -7
+    5.166  <  11 ff 07 10 00 08 ff fa 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 8 dy -6
+    5.166  =  motion pointer 8 -6
+    5.180  <  11 ff 07 10 00 07 ff fa 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 7 dy -6
+    5.181  =  motion pointer 7 -6
+    5.196  <  11 ff 07 10 00 09 ff f9 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 9 dy -7
+    5.196  =  motion pointer 9 -7
+    5.196  <  11 ff 07 10 00 0a ff f9 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 10 dy -7
+    5.196  =  motion pointer 10 -7
+    5.211  <  11 ff 07 10 00 0c ff f8 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 12 dy -8
+    5.211  =  motion pointer 12 -8
+    5.211  <  11 ff 07 10 00 0f ff f7 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 15 dy -9
+    5.212  =  motion pointer 15 -9
+    5.226  <  11 ff 07 10 00 12 ff f8 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 18 dy -8
+    5.226  =  motion pointer 18 -8
+    5.241  <  11 ff 07 10 00 13 ff f7 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 19 dy -9
+    5.241  =  motion pointer 19 -9
+    5.256  <  11 ff 07 10 00 15 ff f8 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 21 dy -8
+    5.257  =  motion pointer 21 -8
+    5.257  <  11 ff 07 10 00 14 ff f8 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 20 dy -8
+    5.257  =  motion pointer 20 -8
+    5.271  <  11 ff 07 10 00 13 ff f9 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 19 dy -7
+    5.272  =  motion pointer 19 -7
+    5.272  <  11 ff 07 10 00 13 ff f8 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 19 dy -8
+    5.272  =  motion pointer 19 -8
+    5.300  <  11 ff 07 10 00 11 ff f9 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 17 dy -7
+    5.300  =  motion pointer 17 -7
+    5.301  <  11 ff 07 10 00 10 ff f8 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 16 dy -8
+    5.301  =  motion pointer 16 -8
+    5.316  <  11 ff 07 10 00 10 ff f9 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 16 dy -7
+    5.316  =  motion pointer 16 -7
+    5.316  <  11 ff 07 10 00 0f ff f9 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 15 dy -7
+    5.317  =  motion pointer 15 -7
+    5.331  <  11 ff 07 10 00 10 ff fb 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 16 dy -5
+    5.331  =  motion pointer 16 -5
+    5.346  <  11 ff 07 10 00 11 ff fa 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 17 dy -6
+    5.346  =  motion pointer 17 -6
+    5.346  <  11 ff 07 10 00 13 ff fb 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 19 dy -5
+    5.346  =  motion pointer 19 -5
+    5.361  <  11 ff 07 10 00 14 ff f9 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 20 dy -7
+    5.362  =  motion pointer 20 -7
+    5.362  <  11 ff 07 10 00 16 ff f9 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 22 dy -7
+    5.362  =  motion pointer 22 -7
+    5.376  <  11 ff 07 10 00 15 ff f8 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 21 dy -8
+    5.376  =  motion pointer 21 -8
+    5.391  <  11 ff 07 10 00 15 ff f8 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 21 dy -8
+    5.391  =  motion pointer 21 -8
+    5.406  <  11 ff 07 10 00 16 ff f8 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 22 dy -8
+    5.406  =  motion pointer 22 -8
+    5.406  <  11 ff 07 10 00 15 ff fa 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 21 dy -6
+    5.406  =  motion pointer 21 -6
+    5.421  <  11 ff 07 10 00 16 ff fa 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 22 dy -6
+    5.421  =  motion pointer 22 -6
+    5.421  <  11 ff 07 10 00 18 ff fd 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 24 dy -3
+    5.421  =  motion pointer 24 -3
+    5.436  <  11 ff 07 10 00 19 ff fb 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 25 dy -5
+    5.436  =  motion pointer 25 -5
+    5.451  <  11 ff 07 10 00 1a ff fa 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 26 dy -6
+    5.451  =  motion pointer 26 -6
+    5.466  <  11 ff 07 10 00 19 ff f9 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 25 dy -7
+    5.466  =  motion pointer 25 -7
+    5.466  <  11 ff 07 10 00 19 ff f7 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 25 dy -9
+    5.466  =  motion pointer 25 -9
+    5.481  <  11 ff 07 10 00 18 ff f8 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 24 dy -8
+    5.481  =  motion pointer 24 -8
+    5.481  <  11 ff 07 10 00 19 ff f8 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 25 dy -8
+    5.481  =  motion pointer 25 -8
+    5.496  <  11 ff 07 10 00 19 ff f9 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 25 dy -7
+    5.496  =  motion pointer 25 -7
+    5.511  <  11 ff 07 10 00 1c ff fb 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 28 dy -5
+    5.511  =  motion pointer 28 -5
+    5.526  <  11 ff 07 10 00 1c ff fb 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 28 dy -5
+    5.526  =  motion pointer 28 -5
+    5.526  <  11 ff 07 10 00 1f ff fa 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 31 dy -6
+    5.527  =  motion pointer 31 -6
+    5.541  <  11 ff 07 10 00 20 ff fa 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 32 dy -6
+    5.542  =  motion pointer 32 -6
+    5.542  <  11 ff 07 10 00 21 ff fa 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 33 dy -6
+    5.542  =  motion pointer 33 -6
+    5.556  <  11 ff 07 10 00 24 ff fa 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 36 dy -6
+    5.556  =  motion pointer 36 -6
+    5.571  <  11 ff 07 10 00 26 ff fb 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 38 dy -5
+    5.571  =  motion pointer 38 -5
+    5.586  <  11 ff 07 10 00 27 ff fc 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 39 dy -4
+    5.587  =  motion pointer 39 -4
+    5.587  <  11 ff 07 10 00 27 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 39 dy 0
+    5.587  =  motion pointer 39 0
+    5.601  <  11 ff 07 10 00 27 00 03 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 39 dy 3
+    5.601  =  motion pointer 39 3
+    5.616  <  11 ff 07 10 00 24 00 06 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 36 dy 6
+    5.617  =  motion pointer 36 6
+    5.617  <  11 ff 07 10 00 20 00 04 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 32 dy 4
+    5.617  =  motion pointer 32 4
+    5.631  <  11 ff 07 10 00 1d 00 04 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 29 dy 4
+    5.631  =  motion pointer 29 4
+    5.631  <  11 ff 07 10 00 1b 00 03 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 27 dy 3
+    5.631  =  motion pointer 27 3
+    5.646  <  11 ff 07 10 00 1c 00 03 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 28 dy 3
+    5.646  =  motion pointer 28 3
+    5.661  <  11 ff 07 10 00 1d 00 02 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 29 dy 2
+    5.661  =  motion pointer 29 2
+    5.676  <  11 ff 07 10 00 20 00 03 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 32 dy 3
+    5.676  =  motion pointer 32 3
+    5.676  <  11 ff 07 10 00 23 00 03 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 35 dy 3
+    5.677  =  motion pointer 35 3
+    5.691  <  11 ff 07 10 00 24 00 05 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 36 dy 5
+    5.691  =  motion pointer 36 5
+    5.691  <  11 ff 07 10 00 25 00 05 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 37 dy 5
+    5.692  =  motion pointer 37 5
+    5.706  <  11 ff 07 10 00 24 00 05 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 36 dy 5
+    5.706  =  motion pointer 36 5
+    5.721  <  11 ff 07 10 00 24 00 06 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 36 dy 6
+    5.721  =  motion pointer 36 6
+    5.736  <  11 ff 07 10 00 23 00 06 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 35 dy 6
+    5.736  =  motion pointer 35 6
+    5.751  <  11 ff 07 10 00 22 00 07 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 34 dy 7
+    5.751  =  motion pointer 34 7
+    5.751  <  11 ff 07 10 00 22 00 07 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 34 dy 7
+    5.751  =  motion pointer 34 7
+    5.766  <  11 ff 07 10 00 22 00 07 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 34 dy 7
+    5.766  =  motion pointer 34 7
+    5.766  <  11 ff 07 10 00 23 00 09 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 35 dy 9
+    5.766  =  motion pointer 35 9
+    5.781  <  11 ff 07 10 00 24 00 09 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 36 dy 9
+    5.781  =  motion pointer 36 9
+    5.796  <  11 ff 07 10 00 25 00 0a 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 37 dy 10
+    5.796  =  motion pointer 37 10
+    5.796  <  11 ff 07 10 00 24 00 09 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 36 dy 9
+    5.796  =  motion pointer 36 9
+    5.811  <  11 ff 07 10 00 23 00 0a 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 35 dy 10
+    5.811  =  motion pointer 35 10
+    5.811  <  11 ff 07 10 00 22 00 0a 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 34 dy 10
+    5.812  =  motion pointer 34 10
+    5.826  <  11 ff 07 10 00 20 00 0c 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 32 dy 12
+    5.826  =  motion pointer 32 12
+    5.841  <  11 ff 07 10 00 1d 00 0c 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 29 dy 12
+    5.841  =  motion pointer 29 12
+    5.870  <  11 ff 07 10 00 1b 00 0d 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 27 dy 13
+    5.871  =  motion pointer 27 13
+    5.871  <  11 ff 07 10 00 18 00 0d 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 24 dy 13
+    5.871  =  motion pointer 24 13
+    5.886  <  11 ff 07 10 00 16 00 0d 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 22 dy 13
+    5.886  =  motion pointer 22 13
+    5.886  <  11 ff 07 10 00 13 00 0e 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 19 dy 14
+    5.886  =  motion pointer 19 14
+    5.901  <  11 ff 07 10 00 13 00 0e 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 19 dy 14
+    5.901  =  motion pointer 19 14
+    5.901  <  11 ff 07 10 00 13 00 0e 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 19 dy 14
+    5.901  =  motion pointer 19 14
+    5.916  <  11 ff 07 10 00 13 00 0f 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 19 dy 15
+    5.916  =  motion pointer 19 15
+    5.931  <  11 ff 07 10 00 13 00 0f 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 19 dy 15
+    5.931  =  motion pointer 19 15
+    5.946  <  11 ff 07 10 00 11 00 0f 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 17 dy 15
+    5.946  =  motion pointer 17 15
+    5.946  <  11 ff 07 10 00 12 00 0f 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 18 dy 15
+    5.946  =  motion pointer 18 15
+    5.961  <  11 ff 07 10 00 08 00 15 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 8 dy 21
+    5.961  =  motion pointer 8 21
+    5.962  <  11 ff 07 10 00 08 00 15 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 8 dy 21
+    5.962  =  motion pointer 8 21
+    5.976  <  11 ff 07 10 00 08 00 14 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 8 dy 20
+    5.976  =  motion pointer 8 20
+    5.991  <  11 ff 07 10 00 06 00 14 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 6 dy 20
+    5.991  =  motion pointer 6 20
+    6.006  <  11 ff 07 10 00 06 00 13 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 6 dy 19
+    6.006  =  motion pointer 6 19
+    6.006  <  11 ff 07 10 00 05 00 13 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 5 dy 19
+    6.007  =  motion pointer 5 19
+    6.021  <  11 ff 07 10 00 04 00 12 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 4 dy 18
+    6.021  =  motion pointer 4 18
+    6.021  <  11 ff 07 10 00 03 00 10 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 3 dy 16
+    6.021  =  motion pointer 3 16
+    6.036  <  11 ff 07 10 00 02 00 10 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 2 dy 16
+    6.036  =  motion pointer 2 16
+    6.051  <  11 ff 07 10 00 00 00 0f 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 0 dy 15
+    6.051  =  motion pointer 0 15
+    6.066  <  11 ff 07 10 ff ff 00 0e 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -1 dy 14
+    6.066  =  motion pointer -1 14
+    6.066  <  11 ff 07 10 ff fe 00 0d 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -2 dy 13
+    6.066  =  motion pointer -2 13
+    6.081  <  11 ff 07 10 ff fd 00 0d 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -3 dy 13
+    6.081  =  motion pointer -3 13
+    6.081  <  11 ff 07 10 ff fd 00 0d 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -3 dy 13
+    6.081  =  motion pointer -3 13
+    6.096  <  11 ff 07 10 ff fd 00 0c 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -3 dy 12
+    6.096  =  motion pointer -3 12
+    6.111  <  11 ff 07 10 ff fc 00 0d 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -4 dy 13
+    6.111  =  motion pointer -4 13
+    6.126  <  11 ff 07 10 ff fc 00 0d 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -4 dy 13
+    6.127  =  motion pointer -4 13
+    6.127  <  11 ff 07 10 ff fc 00 0c 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -4 dy 12
+    6.127  =  motion pointer -4 12
+    6.141  <  11 ff 07 10 ff fc 00 0d 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -4 dy 13
+    6.142  =  motion pointer -4 13
+    6.156  <  11 ff 07 10 ff fb 00 0d 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -5 dy 13
+    6.157  =  motion pointer -5 13
+    6.157  <  11 ff 07 10 ff fa 00 0d 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -6 dy 13
+    6.157  =  motion pointer -6 13
+    6.171  <  11 ff 07 10 ff f9 00 0e 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -7 dy 14
+    6.171  =  motion pointer -7 14
+    6.171  <  11 ff 07 10 ff f8 00 0e 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -8 dy 14
+    6.171  =  motion pointer -8 14
+    6.186  <  11 ff 07 10 ff f6 00 0f 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -10 dy 15
+    6.186  =  motion pointer -10 15
+    6.201  <  11 ff 07 10 ff f5 00 0d 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -11 dy 13
+    6.201  =  motion pointer -11 13
+    6.216  <  11 ff 07 10 ff f3 00 0d 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -13 dy 13
+    6.216  =  motion pointer -13 13
+    6.216  <  11 ff 07 10 ff f2 00 0c 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -14 dy 12
+    6.216  =  motion pointer -14 12
+    6.230  <  11 ff 07 10 ff f2 00 0d 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -14 dy 13
+    6.230  =  motion pointer -14 13
+    6.231  <  11 ff 07 10 ff f1 00 0f 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -15 dy 15
+    6.231  =  motion pointer -15 15
+    6.246  <  11 ff 07 10 ff f1 00 11 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -15 dy 17
+    6.246  =  motion pointer -15 17
+    6.261  <  11 ff 07 10 ff f2 00 12 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -14 dy 18
+    6.261  =  motion pointer -14 18
+    6.276  <  11 ff 07 10 ff f2 00 13 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -14 dy 19
+    6.276  =  motion pointer -14 19
+    6.276  <  11 ff 07 10 ff f2 00 14 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -14 dy 20
+    6.276  =  motion pointer -14 20
+    6.291  <  11 ff 07 10 ff f1 00 15 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -15 dy 21
+    6.291  =  motion pointer -15 21
+    6.291  <  11 ff 07 10 ff f0 00 16 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -16 dy 22
+    6.291  =  motion pointer -16 22
+    6.320  <  11 ff 07 10 ff f0 00 17 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -16 dy 23
+    6.320  =  motion pointer -16 23
+    6.321  <  11 ff 07 10 ff ef 00 18 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -17 dy 24
+    6.321  =  motion pointer -17 24
+    6.350  <  11 ff 07 10 ff ef 00 19 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -17 dy 25
+    6.350  =  motion pointer -17 25
+    6.351  <  11 ff 07 10 ff ee 00 18 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -18 dy 24
+    6.351  =  motion pointer -18 24
+    6.366  <  11 ff 07 10 ff ef 00 18 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -17 dy 24
+    6.366  =  motion pointer -17 24
+    6.366  <  11 ff 07 10 ff ee 00 17 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -18 dy 23
+    6.366  =  motion pointer -18 23
+    6.381  <  11 ff 07 10 ff ee 00 17 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -18 dy 23
+    6.381  =  motion pointer -18 23
+    6.381  <  11 ff 07 10 ff ee 00 18 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -18 dy 24
+    6.382  =  motion pointer -18 24
+    6.396  <  11 ff 07 10 ff ed 00 18 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -19 dy 24
+    6.396  =  motion pointer -19 24
+    6.396  <  11 ff 07 10 ff ee 00 1b 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -18 dy 27
+    6.397  =  motion pointer -18 27
+    6.411  <  11 ff 07 10 ff ee 00 1d 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -18 dy 29
+    6.411  =  motion pointer -18 29
+    6.411  <  11 ff 07 10 ff ee 00 1c 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -18 dy 28
+    6.411  =  motion pointer -18 28
+    6.426  <  11 ff 07 10 ff ef 00 1c 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -17 dy 28
+    6.426  =  motion pointer -17 28
+    6.441  <  11 ff 07 10 ff ed 00 1a 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -19 dy 26
+    6.442  =  motion pointer -19 26
+    6.442  <  11 ff 07 10 ff ed 00 1b 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -19 dy 27
+    6.442  =  motion pointer -19 27
+    6.456  <  11 ff 07 10 ff ec 00 1a 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -20 dy 26
+    6.456  =  motion pointer -20 26
+    6.471  <  11 ff 07 10 ff ea 00 1b 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -22 dy 27
+    6.471  =  motion pointer -22 27
+    6.486  <  11 ff 07 10 ff ea 00 1b 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -22 dy 27
+    6.486  =  motion pointer -22 27
+    6.486  <  11 ff 07 10 ff e9 00 1b 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -23 dy 27
+    6.487  =  motion pointer -23 27
+    6.501  <  11 ff 07 10 ff ea 00 19 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -22 dy 25
+    6.501  =  motion pointer -22 25
+    6.501  <  11 ff 07 10 ff eb 00 16 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -21 dy 22
+    6.501  =  motion pointer -21 22
+    6.516  <  11 ff 07 10 ff eb 00 14 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -21 dy 20
+    6.516  =  motion pointer -21 20
+    6.531  <  11 ff 07 10 ff eb 00 12 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -21 dy 18
+    6.531  =  motion pointer -21 18
+    6.546  <  11 ff 07 10 ff eb 00 11 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -21 dy 17
+    6.546  =  motion pointer -21 17
+    6.546  <  11 ff 07 10 ff eb 00 10 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -21 dy 16
+    6.547  =  motion pointer -21 16
+    6.561  <  11 ff 07 10 ff ec 00 10 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -20 dy 16
+    6.561  =  motion pointer -20 16
+    6.562  <  11 ff 07 10 ff eb 00 10 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -21 dy 16
+    6.562  =  motion pointer -21 16
+    6.576  <  11 ff 07 10 ff ec 00 0e 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -20 dy 14
+    6.576  =  motion pointer -20 14
+    6.591  <  11 ff 07 10 ff ed 00 0d 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -19 dy 13
+    6.591  =  motion pointer -19 13
+    6.606  <  11 ff 07 10 ff ee 00 0b 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -18 dy 11
+    6.606  =  motion pointer -18 11
+    6.606  <  11 ff 07 10 ff ec 00 0a 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -20 dy 10
+    6.607  =  motion pointer -20 10
+    6.621  <  11 ff 07 10 ff ed 00 09 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -19 dy 9
+    6.621  =  motion pointer -19 9
+    6.621  <  11 ff 07 10 ff ec 00 08 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -20 dy 8
+    6.621  =  motion pointer -20 8
+    6.636  <  11 ff 07 10 ff eb 00 07 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -21 dy 7
+    6.636  =  motion pointer -21 7
+    6.651  <  11 ff 07 10 ff eb 00 07 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -21 dy 7
+    6.651  =  motion pointer -21 7
+    6.666  <  11 ff 07 10 ff ec 00 06 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -20 dy 6
+    6.666  =  motion pointer -20 6
+    6.666  <  11 ff 07 10 ff ec 00 04 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -20 dy 4
+    6.667  =  motion pointer -20 4
+    6.681  <  11 ff 07 10 ff ed 00 02 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -19 dy 2
+    6.681  =  motion pointer -19 2
+    6.681  <  11 ff 07 10 ff ed 00 02 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -19 dy 2
+    6.681  =  motion pointer -19 2
+    6.696  <  11 ff 07 10 ff ed 00 01 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -19 dy 1
+    6.696  =  motion pointer -19 1
+    6.711  <  11 ff 07 10 ff ed 00 01 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -19 dy 1
+    6.711  =  motion pointer -19 1
+    6.712  <  11 ff 07 10 ff ed 00 02 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -19 dy 2
+    6.712  =  motion pointer -19 2
+    6.726  <  11 ff 07 10 ff ee 00 01 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -18 dy 1
+    6.726  =  motion pointer -18 1
+    6.741  <  11 ff 07 10 ff ed 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -19 dy 0
+    6.742  =  motion pointer -19 0
+    6.742  <  11 ff 07 10 ff ee 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -18 dy 0
+    6.742  =  motion pointer -18 0
+    6.756  <  11 ff 07 10 ff ef ff ff 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -17 dy -1
+    6.756  =  motion pointer -17 -1
+    6.772  <  11 ff 07 10 ff ee ff fe 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -18 dy -2
+    6.773  =  motion pointer -18 -2
+    6.773  <  11 ff 07 10 ff ef ff fd 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -17 dy -3
+    6.773  =  motion pointer -17 -3
+    6.786  <  11 ff 07 10 ff ee ff fd 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -18 dy -3
+    6.786  =  motion pointer -18 -3
+    6.801  <  11 ff 07 10 ff ee ff fc 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -18 dy -4
+    6.801  =  motion pointer -18 -4
+    6.816  <  11 ff 07 10 ff ed ff fc 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -19 dy -4
+    6.817  =  motion pointer -19 -4
+    6.817  <  11 ff 07 10 ff ed ff fb 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -19 dy -5
+    6.817  =  motion pointer -19 -5
+    6.831  <  11 ff 07 10 ff ed ff f9 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -19 dy -7
+    6.831  =  motion pointer -19 -7
+    6.832  <  11 ff 07 10 ff ee ff f8 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -18 dy -8
+    6.832  =  motion pointer -18 -8
+    6.846  <  11 ff 07 10 ff ee ff f7 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -18 dy -9
+    6.846  =  motion pointer -18 -9
+    6.861  <  11 ff 07 10 ff ee ff f6 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -18 dy -10
+    6.861  =  motion pointer -18 -10
+    6.876  <  11 ff 07 10 ff ef ff f5 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -17 dy -11
+    6.876  =  motion pointer -17 -11
+    6.877  <  11 ff 07 10 ff f0 ff f5 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -16 dy -11
+    6.877  =  motion pointer -16 -11
+    6.891  <  11 ff 07 10 ff f2 ff f5 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -14 dy -11
+    6.891  =  motion pointer -14 -11
+    6.892  <  11 ff 07 10 ff f3 ff f4 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -13 dy -12
+    6.892  =  motion pointer -13 -12
+    6.906  <  11 ff 07 10 ff f3 ff f5 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -13 dy -11
+    6.906  =  motion pointer -13 -11
+    6.935  <  11 ff 07 10 ff f3 ff f4 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -13 dy -12
+    6.935  =  motion pointer -13 -12
+    6.936  <  11 ff 07 10 ff f3 ff f2 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -13 dy -14
+    6.936  =  motion pointer -13 -14
+    6.951  <  11 ff 07 10 ff f3 ff f3 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -13 dy -13
+    6.951  =  motion pointer -13 -13
+    6.951  <  11 ff 07 10 ff f4 ff f2 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -12 dy -14
+    6.951  =  motion pointer -12 -14
+    6.966  <  11 ff 07 10 ff f5 ff f1 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -11 dy -15
+    6.966  =  motion pointer -11 -15
+    6.966  <  11 ff 07 10 ff f6 ff f2 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -10 dy -14
+    6.966  =  motion pointer -10 -14
+    6.981  <  11 ff 07 10 ff f8 ff f1 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -8 dy -15
+    6.981  =  motion pointer -8 -15
+    6.981  <  11 ff 07 10 ff fa ff f1 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -6 dy -15
+    6.982  =  motion pointer -6 -15
+    6.996  <  11 ff 07 10 ff fc ff f0 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -4 dy -16
+    6.996  =  motion pointer -4 -16
+    7.011  <  11 ff 07 10 ff fc ff f0 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -4 dy -16
+    7.011  =  motion pointer -4 -16
+    7.011  <  11 ff 07 10 ff fd ff ef 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -3 dy -17
+    7.012  =  motion pointer -3 -17
+    7.026  <  11 ff 07 10 ff fe ff ee 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -2 dy -18
+    7.026  =  motion pointer -2 -18
+    7.041  <  11 ff 07 10 ff fe ff ee 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -2 dy -18
+    7.042  =  motion pointer -2 -18
+    7.042  <  11 ff 07 10 ff fe ff ee 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -2 dy -18
+    7.042  =  motion pointer -2 -18
+    7.056  <  11 ff 07 10 ff fe ff ed 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -2 dy -19
+    7.056  =  motion pointer -2 -19
+    7.071  <  11 ff 07 10 ff ff ff ee 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -1 dy -18
+    7.071  =  motion pointer -1 -18
+    7.100  <  11 ff 07 10 00 00 ff ed 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 0 dy -19
+    7.100  =  motion pointer 0 -19
+    7.101  <  11 ff 07 10 00 01 ff ed 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 1 dy -19
+    7.101  =  motion pointer 1 -19
+    7.116  <  11 ff 07 10 00 01 ff ec 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 1 dy -20
+    7.116  =  motion pointer 1 -20
+    7.116  <  11 ff 07 10 00 02 ff ec 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 2 dy -20
+    7.116  =  motion pointer 2 -20
+    7.131  <  11 ff 07 10 00 03 ff ec 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 3 dy -20
+    7.131  =  motion pointer 3 -20
+    7.131  <  11 ff 07 10 00 03 ff eb 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 3 dy -21
+    7.131  =  motion pointer 3 -21
+    7.146  <  11 ff 07 10 00 05 ff eb 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 5 dy -21
+    7.146  =  motion pointer 5 -21
+    7.146  <  11 ff 07 10 00 05 ff ea 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 5 dy -22
+    7.146  =  motion pointer 5 -22
+    7.161  <  11 ff 07 10 00 06 ff ea 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 6 dy -22
+    7.161  =  motion pointer 6 -22
+    7.161  <  11 ff 07 10 00 06 ff ea 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 6 dy -22
+    7.161  =  motion pointer 6 -22
+    7.176  <  11 ff 07 10 00 08 ff e9 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 8 dy -23
+    7.176  =  motion pointer 8 -23
+    7.191  <  11 ff 07 10 00 08 ff e9 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 8 dy -23
+    7.191  =  motion pointer 8 -23
+    7.206  <  11 ff 07 10 00 0a ff e9 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 10 dy -23
+    7.206  =  motion pointer 10 -23
+    7.206  <  11 ff 07 10 00 0a ff e9 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 10 dy -23
+    7.206  =  motion pointer 10 -23
+    7.221  <  11 ff 07 10 00 0b ff e8 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 11 dy -24
+    7.221  =  motion pointer 11 -24
+    7.221  <  11 ff 07 10 00 0c ff e8 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 12 dy -24
+    7.221  =  motion pointer 12 -24
+    7.236  <  11 ff 07 10 00 0b ff e9 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 11 dy -23
+    7.236  =  motion pointer 11 -23
+    7.251  <  11 ff 07 10 00 0c ff e8 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 12 dy -24
+    7.251  =  motion pointer 12 -24
+    7.251  <  11 ff 07 10 00 0c ff e9 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 12 dy -23
+    7.251  =  motion pointer 12 -23
+    7.280  <  11 ff 07 10 00 0c ff ea 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 12 dy -22
+    7.280  =  motion pointer 12 -22
+    7.281  <  11 ff 07 10 00 0d ff ea 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 13 dy -22
+    7.281  =  motion pointer 13 -22
+    7.296  <  11 ff 07 10 00 0f ff eb 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 15 dy -21
+    7.296  =  motion pointer 15 -21
+    7.296  <  11 ff 07 10 00 10 ff ed 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 16 dy -19
+    7.296  =  motion pointer 16 -19
+    7.311  <  11 ff 07 10 00 11 ff ee 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 17 dy -18
+    7.311  =  motion pointer 17 -18
+    7.311  <  11 ff 07 10 00 11 ff ef 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 17 dy -17
+    7.312  =  motion pointer 17 -17
+    7.326  <  11 ff 07 10 00 11 ff f0 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 17 dy -16
+    7.326  =  motion pointer 17 -16
+    7.341  <  11 ff 07 10 00 0f ff ef 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 15 dy -17
+    7.341  =  motion pointer 15 -17
+    7.356  <  11 ff 07 10 00 0d ff ef 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 13 dy -17
+    7.357  =  motion pointer 13 -17
+    7.357  <  11 ff 07 10 00 0a ff ea 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 10 dy -22
+    7.357  =  motion pointer 10 -22
+    7.371  <  11 ff 07 10 00 08 ff e5 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 8 dy -27
+    7.371  =  motion pointer 8 -27
+    7.371  <  11 ff 07 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # controls: all up
+    7.371  =  hold pointer up

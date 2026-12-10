@@ -8,6 +8,7 @@
 //   spot buzz [length 0-10] [intensity 0-255]             spot battery | status | listen
 //   spot practice on|off         spot runs                spot transcribe [folder]
 //   spot voices [folder]
+//   spot capture [folder] [steps]   record traces of the remote (PROTOCOL.md)
 //   spot sim <event> [dx dy]     feed a fake button event to the running app
 //   spot install | uninstall     start at login (LaunchAgent)
 
@@ -111,7 +112,68 @@ case "tell":
 case "capture":
     // Record what the remote sends, one short file for each thing it can do, for people who
     // want to study the protocol and for the tests. See PROTOCOL.md.
-    let folder = URL(fileURLWithPath: args.count > 1 ? args[1] : "traces").standardizedFileURL
+    //
+    //   spot capture [folder] [step numbers]     with numbers, only those steps are done again
+    struct Step {
+        var name, title, ask: String
+        var seconds: Int
+        /// How the buttons must be routed when the step begins: "builtin" (all left with the
+        /// remote), "owned" (what Spot takes by default) or "diverted" (Next and Back too).
+        var mode: String
+        var commands: [(String, Double)] = []
+        /// The routing the step leaves behind, when it changes it.
+        var leaves: String? = nil
+        /// Events that Spot must have decoded for the step to count as done.
+        var needs: [String] = []
+        /// The remote is known to send nothing here, so a silent file is not a failed one.
+        var quiet = false
+    }
+    let steps = [
+        Step(name: "01-connect", title: "What Spot asks the remote when it connects, and what the remote says about itself",
+             ask: "Nothing to do.", seconds: 7, mode: "builtin", commands: [("capture.describe", 5)]),
+        Step(name: "02-next-back-builtin", title: "Next and Back before Spot takes them: the remote types arrow keys",
+             ask: "Press Next once, then Back once.", seconds: 7, mode: "builtin"),
+        Step(name: "03-top-button-builtin", title: "The top button before Spot takes it",
+             ask: "Click the top button once. Then hold it for two seconds and let go.", seconds: 9, mode: "builtin"),
+        Step(name: "04-hold-next-back-builtin", title: "Holding Next, then Back, before Spot takes them",
+             ask: "Hold Next for two seconds and let go. Then do the same with Back.", seconds: 10, mode: "builtin", quiet: true),
+        Step(name: "05-take-over", title: "Spot routes the held buttons and the double-click to itself",
+             ask: "Nothing to do.", seconds: 5, mode: "builtin", commands: [("capture.mode owned", 3)], leaves: "owned"),
+        Step(name: "06-next-back", title: "Next and Back while Spot holds the remote: still typed by the remote",
+             ask: "Press Next once, then Back once.", seconds: 7, mode: "owned", needs: ["click next", "click back"]),
+        Step(name: "07-click-top", title: "A single click of the top button while Spot holds the remote",
+             ask: "Click the top button once.", seconds: 5, mode: "owned"),
+        Step(name: "08-hold-top", title: "Holding the top button with the remote still",
+             ask: "Hold the top button for two seconds, keeping the remote still, then let go.", seconds: 7, mode: "owned",
+             needs: ["hold pointer down", "hold pointer up"]),
+        Step(name: "09-hold-top-move", title: "Holding the top button and moving: the pointer",
+             ask: "Hold the top button, draw one slow circle in the air, then let go.", seconds: 8, mode: "owned",
+             needs: ["hold pointer down", "motion pointer", "hold pointer up"]),
+        Step(name: "10-double-click", title: "A double-click of the top button",
+             ask: "Double-click the top button.", seconds: 5, mode: "owned", needs: ["double"]),
+        Step(name: "11-hold-next-move", title: "Holding Next and moving: ink, and the zoom strength",
+             ask: "Hold Next, move the remote up and then down, then let go.", seconds: 8, mode: "owned",
+             needs: ["hold next down", "motion next", "hold next up"]),
+        Step(name: "12-hold-back-sweep", title: "Holding Back and sweeping: the slide dial",
+             ask: "Hold Back, sweep the remote left and then right, then let go.", seconds: 8, mode: "owned",
+             needs: ["hold back down", "motion back", "hold back up"]),
+        Step(name: "13-take-next-back", title: "Spot routes the Next and Back clicks to itself as well",
+             ask: "Nothing to do.", seconds: 5, mode: "owned", commands: [("capture.mode diverted", 3)], leaves: "diverted"),
+        Step(name: "14-next-back-taken", title: "Next and Back, clicked and held, when Spot has taken the clicks too",
+             ask: "Press Next once, then Back once. Then hold Next for two seconds and let go.", seconds: 10, mode: "diverted",
+             needs: ["click next", "click back", "hold next down", "hold next up"]),
+        Step(name: "15-vibrate", title: "Three vibrations: a 60 ms tap, the usual 232 ms, and one second",
+             ask: "Nothing to do. The remote buzzes three times.", seconds: 7, mode: "diverted",
+             commands: [("capture.buzz tap", 1.2), ("capture.buzz short", 1.6), ("capture.buzz long", 2.4)]),
+        Step(name: "16-give-back", title: "Spot gives the buttons back",
+             ask: "Nothing to do.", seconds: 5, mode: "diverted", commands: [("capture.mode builtin", 3)], leaves: "builtin"),
+    ]
+    let rest = Array(args.dropFirst())
+    let wanted = Set(rest.compactMap { Int($0) })
+    let folder = URL(fileURLWithPath: rest.first { Int($0) == nil } ?? "traces").standardizedFileURL
+    func number(_ s: Step) -> Int { Int(s.name.prefix(2)) ?? 0 }
+    let chosen = steps.filter { wanted.isEmpty || wanted.contains(number($0)) }
+    guard !chosen.isEmpty, wanted.count == (wanted.isEmpty ? 0 : chosen.count) else { fail("The steps are numbered 1 to \(steps.count).") }
     guard appRunning() else { fail("Spot is not running. Start it with: spot install") }
     do {
         let h = HidPP()
@@ -121,57 +183,92 @@ case "capture":
     }
     func pause(_ seconds: Double) { Thread.sleep(forTimeInterval: seconds) }
     /// One file: start it, say what to do, give the time to do it, close it.
-    func step(_ name: String, _ title: String, _ ask: String, _ seconds: Int, _ commands: [(String, Double)] = []) {
-        let path = folder.appendingPathComponent(name + ".txt").path.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? ""
-        tell("trace.start \(path) \(title)")
-        tell("trace.note \(ask)")
-        print("\n\(name)\n  \(ask)")
+    func record(_ s: Step) {
+        let path = folder.appendingPathComponent(s.name + ".txt").path.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? ""
+        tell("trace.start \(path) \(s.title)")
+        tell("trace.note \(s.ask)")
+        print("\n\(s.name)\n  \(s.ask)")
         var used = 0.0
-        for (command, wait) in commands { tell(command); pause(wait); used += wait + 0.15 }
-        for left in stride(from: seconds - Int(used), to: 0, by: -1) {
+        for (command, wait) in s.commands { tell(command); pause(wait); used += wait + 0.15 }
+        for left in stride(from: s.seconds - Int(used), to: 0, by: -1) {
             print("  \(left) ", terminator: "\r")
             fflush(stdout)
             pause(1)
         }
         tell("trace.stop")
     }
+    let length = 10 + chosen.reduce(0) { $0 + $1.seconds }
     print("""
-    This records about a minute and a half of the remote, in twelve short files in
+    This records \(chosen.count == steps.count ? "the remote" : "\(chosen.count) of the \(steps.count) steps") into
     \(folder.path)
+    and takes about \(length < 90 ? "\(length) seconds" : "\((length + 30) / 60) minutes").
 
-    While it runs, Logi Options+ is stopped and Spot does not act on the buttons. Until
-    step 4 the top button is still a mouse click and Next and Back still type arrow keys,
-    so keep this window in front and the mouse pointer over it.
+    While it runs, Logi Options+ is stopped and Spot does not act on the buttons. In some
+    steps the top button is a mouse click and Next and Back type arrow keys, so keep this
+    window in front and the mouse pointer over it. Each step says what to press and counts
+    down the seconds you have for it.
     """)
+    // Ctrl+C must not leave Spot in the middle of a capture, with Options+ stopped.
+    signal(SIGINT, SIG_IGN)
+    let interrupt = DispatchSource.makeSignalSource(signal: SIGINT, queue: .global())
+    interrupt.setEventHandler {
+        tell("capture.end")
+        print("\n\nStopped. Logi Options+ is starting again.")
+        exit(130)
+    }
+    interrupt.resume()
     tell("capture.begin")
     print("\nStopping Logi Options+…")
-    pause(8)
-    step("01-connect", "What Spot asks the remote when it connects, and what the remote says about itself",
-         "Nothing to do.", 6, [("capture.describe", 4)])
-    step("02-next-back-builtin", "Next and Back before Spot takes them: the remote types arrow keys",
-         "Press Next once, then Back once.", 7)
-    step("03-top-button-builtin", "The top button before Spot takes it",
-         "Click the top button once. Then hold it for two seconds and let go.", 9)
-    step("04-take-over", "Spot routes the held buttons and the double-click to itself",
-         "Nothing to do.", 5, [("capture.own on", 3)])
-    step("05-next-back", "Next and Back while Spot holds the remote",
-         "Press Next once, then Back once.", 7)
-    step("06-hold-top", "Holding the top button with the remote still",
-         "Hold the top button for two seconds, keeping the remote still, then let go.", 7)
-    step("07-hold-top-move", "Holding the top button and moving: the pointer",
-         "Hold the top button, draw one slow circle in the air, then let go.", 8)
-    step("08-double-click", "A double-click of the top button",
-         "Double-click the top button.", 5)
-    step("09-hold-next-move", "Holding Next and moving: ink, and the zoom strength",
-         "Hold Next, move the remote up and then down, then let go.", 8)
-    step("10-hold-back-sweep", "Holding Back and sweeping: the slide dial",
-         "Hold Back, sweep the remote left and then right, then let go.", 8)
-    step("11-vibrate", "Three vibrations: a 60 ms tap, the usual 232 ms, and one second",
-         "Nothing to do. The remote buzzes three times.", 7, [("capture.buzz tap", 1.2), ("capture.buzz short", 1.6), ("capture.buzz long", 2.4)])
-    step("12-give-back", "Spot gives the buttons back",
-         "Nothing to do.", 5, [("capture.own off", 3)])
+    pause(10)
+    var mode = "builtin"
+    for s in chosen {
+        // Reached out of order, when only some steps are done again. No file is open, so
+        // this is not recorded.
+        if s.mode != mode {
+            tell("capture.mode \(s.mode)")
+            pause(3)
+        }
+        record(s)
+        mode = s.leaves ?? s.mode
+    }
     tell("capture.end")
-    print("\n\nDone. Logi Options+ is starting again.")
+    tcflush(STDIN_FILENO, TCIFLUSH)          // the arrow keys the remote typed at this window
+    print("\n\nDone. Logi Options+ is starting again.\n")
+
+    // Say what was recorded, and which steps did not come out.
+    var again: [Int] = []
+    for s in chosen {
+        let label = s.name.padding(toLength: 28, withPad: " ", startingAt: 0)
+        guard let text = try? String(contentsOf: folder.appendingPathComponent(s.name + ".txt"), encoding: .utf8) else {
+            print("  \(label)not recorded")
+            again.append(number(s))
+            continue
+        }
+        let reports = Trace.parse(text).lines.filter { $0.kind == .fromRemote }.count
+        let played = Remote.replay(text)
+        var wrong: String?
+        if reports == 0 {
+            wrong = s.quiet ? nil : "the remote sent nothing"
+        } else if Trace.endsHeld(text) {
+            wrong = "a button was still down when the time ran out"
+        } else if played.got != played.expected {
+            wrong = "it does not play back as it was recorded (was a button down when it began?)"
+        } else if s.commands.contains(where: { $0.0 == "capture.describe" }) && !text.contains(Trace.allAsked) {
+            wrong = "the time ran out before the remote had answered everything"
+        } else if let missing = s.needs.first(where: { need in !played.expected.contains { $0.hasPrefix(need) } }) {
+            wrong = "Spot saw no '\(missing)'"
+        }
+        print("  \(label)\(reports) reports from the remote, \(played.expected.count) events"
+              + (wrong.map { "  <- " + $0 } ?? (reports == 0 ? "  (it sends nothing for these holds)" : "")))
+        if wrong != nil { again.append(number(s)) }
+    }
+    let descriptor = FileManager.default.fileExists(atPath: folder.appendingPathComponent("report-descriptor.hex").path)
+    if chosen.contains(where: { number($0) == 1 }) { print("  report-descriptor.hex        \(descriptor ? "written" : "macOS did not give the descriptor")") }
+    if again.isEmpty {
+        print("\nEvery step came out.")
+    } else {
+        print("\nDo these again: ./spot capture \(again.map(String.init).joined(separator: " "))")
+    }
     print("Read the files before you share them. The unit's own id is blanked, and nothing but the remote's reports is in them.")
 
 case "showcase":
@@ -353,7 +450,8 @@ default:
       transcribe [folder] [--whisper|--cohere]
                                    transcribe a run (the latest by default)
       voices [folder]              tell the voices apart in a transcribed run
-      capture [folder]             record traces of the remote, with prompts (default: ./traces)
+      capture [folder] [steps]     record traces of the remote, with prompts (default: ./traces);
+                                   with step numbers, do only those steps again
       buzz [length 0-10] [intensity 0-255]
       battery | status | listen
       sim <event> [dx dy]          feed a fake button event to the running app

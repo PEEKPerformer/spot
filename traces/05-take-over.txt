@@ -1,0 +1,26 @@
+# Spot trace 1
+# what: Spot routes the held buttons and the double-click to itself
+# device: Logitech Spotlight, 046D:B503, over Bluetooth LE
+# firmware: MPO 01.01 build 0032
+# captured: 2026-12-10 with Spot 0.1.0
+# owned: no
+# next and back: typed by the remote
+# features: 0001=01 0003=02 0005=03 1000=06 1a00=09 1b04=07
+# lines: seconds, then < from the remote, > to the remote, * a note, = what Spot made of it
+
+    0.151  *  Nothing to do.
+    0.306  >  11 ff 07 3b 00 d8 33 00 00 00 00 00 00 00 00 00 00 00 00 00  # route control d8 (pointer hold), flags 33: sent to software, with raw motion
+    1.106  <  11 ff 07 3b 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # routing accepted
+    1.106  >  11 ff 07 3b 00 da 33 00 00 00 00 00 00 00 00 00 00 00 00 00  # route control da (next hold), flags 33: sent to software, with raw motion
+    1.137  <  11 ff 07 3b 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # routing accepted
+    1.137  >  11 ff 07 3b 00 dc 33 00 00 00 00 00 00 00 00 00 00 00 00 00  # route control dc (back hold), flags 33: sent to software, with raw motion
+    1.167  <  11 ff 07 3b 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # routing accepted
+    1.167  >  11 ff 07 3b 00 df 03 00 00 00 00 00 00 00 00 00 00 00 00 00  # route control df (pointer double-click), flags 03: sent to software
+    1.197  <  11 ff 07 3b 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # routing accepted
+    1.197  >  11 ff 07 3b 00 d9 02 00 00 00 00 00 00 00 00 00 00 00 00 00  # route control d9 (next click), flags 02: left to the remote
+    1.227  <  11 ff 07 3b 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # routing accepted
+    1.227  >  11 ff 07 3b 00 db 02 00 00 00 00 00 00 00 00 00 00 00 00 00  # route control db (back click), flags 02: left to the remote
+    1.258  <  11 ff 07 3b 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # routing accepted
+    1.259  *  owned: yes
+    4.959  >  11 ff 07 2b 00 d8 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # how is control d8 (pointer hold) routed?
+    5.082  <  11 ff 07 2b 00 d8 11 00 00 00 00 00 00 00 00 00 00 00 00 00  # control d8 (pointer hold): sent to software, with raw motion

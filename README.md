@@ -317,8 +317,9 @@ controls and how to route them to software, the motion reports, the vibration co
 what goes wrong with Logi Options+ and with sleep.
 
 `./spot capture` records the remote into a folder of short, readable trace files, one for
-each thing it can do, prompting you to press each button. The tests play every trace in
-`traces/` back through the decoder.
+each thing it can do, prompting you to press each button. `traces/` holds a recording of
+one remote, with its HID report descriptor, and the tests play every trace there back
+through the decoder.
 
 ## Tests
 

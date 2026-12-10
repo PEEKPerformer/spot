@@ -1,0 +1,84 @@
+# Spot trace 1
+# what: Next and Back, clicked and held, when Spot has taken the clicks too
+# device: Logitech Spotlight, 046D:B503, over Bluetooth LE
+# firmware: MPO 01.01 build 0032
+# captured: 2026-12-10 with Spot 0.1.0
+# owned: yes
+# next and back: sent to software
+# features: 0001=01 0003=02 0005=03 1000=06 1a00=09 1b04=07
+# lines: seconds, then < from the remote, > to the remote, * a note, = what Spot made of it
+
+    0.155  *  Press Next once, then Back once. Then hold Next for two seconds and let go.
+    2.312  >  11 ff 07 2b 00 d8 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # how is control d8 (pointer hold) routed?
+    2.495  <  11 ff 07 2b 00 d8 11 00 00 00 00 00 00 00 00 00 00 00 00 00  # control d8 (pointer hold): sent to software, with raw motion
+    3.423  <  11 ff 07 00 00 d9 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # controls down: d9 (next click)
+    3.424  =  click next
+    3.468  <  11 ff 07 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # controls: all up
+    4.264  <  11 ff 07 00 00 db 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # controls down: db (back click)
+    4.264  =  click back
+    4.323  <  11 ff 07 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # controls: all up
+    5.254  <  11 ff 07 00 00 da 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # controls down: da (next hold)
+    5.255  =  hold next down
+    5.643  <  11 ff 07 10 00 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 1 dy 0
+    5.643  =  motion next 1 0
+    5.659  <  11 ff 07 10 00 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 1 dy 0
+    5.659  =  motion next 1 0
+    5.674  <  11 ff 07 10 00 00 ff ff 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 0 dy -1
+    5.674  =  motion next 0 -1
+    5.703  <  11 ff 07 10 00 00 ff ff 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 0 dy -1
+    5.703  =  motion next 0 -1
+    6.034  <  11 ff 07 10 00 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 1 dy 0
+    6.034  =  motion next 1 0
+    6.051  <  11 ff 07 10 00 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 1 dy 0
+    6.051  =  motion next 1 0
+    6.153  <  11 ff 07 10 00 02 00 01 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 2 dy 1
+    6.154  =  motion next 2 1
+    6.155  <  11 ff 07 10 00 02 00 01 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 2 dy 1
+    6.156  =  motion next 2 1
+    6.169  <  11 ff 07 10 00 02 00 01 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 2 dy 1
+    6.169  =  motion next 2 1
+    6.185  <  11 ff 07 10 00 02 00 01 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 2 dy 1
+    6.185  =  motion next 2 1
+    6.185  <  11 ff 07 10 00 02 00 01 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 2 dy 1
+    6.185  =  motion next 2 1
+    6.200  <  11 ff 07 10 00 02 00 02 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 2 dy 2
+    6.200  =  motion next 2 2
+    6.200  <  11 ff 07 10 00 03 00 01 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 3 dy 1
+    6.200  =  motion next 3 1
+    6.216  <  11 ff 07 10 00 03 00 01 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 3 dy 1
+    6.216  =  motion next 3 1
+    6.230  <  11 ff 07 10 00 03 00 01 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 3 dy 1
+    6.230  =  motion next 3 1
+    6.244  <  11 ff 07 10 00 02 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 2 dy 0
+    6.244  =  motion next 2 0
+    6.244  <  11 ff 07 10 00 02 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 2 dy 0
+    6.245  =  motion next 2 0
+    6.259  <  11 ff 07 10 00 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 1 dy 0
+    6.259  =  motion next 1 0
+    6.260  <  11 ff 07 10 00 00 ff ff 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 0 dy -1
+    6.260  =  motion next 0 -1
+    6.274  <  11 ff 07 10 00 00 ff ff 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx 0 dy -1
+    6.274  =  motion next 0 -1
+    6.289  <  11 ff 07 10 ff ff 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -1 dy 0
+    6.289  =  motion next -1 0
+    6.290  <  11 ff 07 10 ff ff ff ff 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -1 dy -1
+    6.290  =  motion next -1 -1
+    6.304  <  11 ff 07 10 ff fd ff fe 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -3 dy -2
+    6.304  =  motion next -3 -2
+    6.319  <  11 ff 07 10 ff fa ff fd 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -6 dy -3
+    6.320  =  motion next -6 -3
+    6.320  <  11 ff 07 10 ff fa ff fd 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -6 dy -3
+    6.320  =  motion next -6 -3
+    6.334  <  11 ff 07 10 ff f6 ff fd 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -10 dy -3
+    6.334  =  motion next -10 -3
+    6.349  <  11 ff 07 10 ff f4 ff fd 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -12 dy -3
+    6.353  =  motion next -12 -3
+    6.353  <  11 ff 07 10 ff f1 ff fd 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -15 dy -3
+    6.353  =  motion next -15 -3
+    6.378  <  11 ff 07 10 ff ef ff fb 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -17 dy -5
+    6.378  =  motion next -17 -5
+    6.379  <  11 ff 07 10 ff ee ff fa 00 00 00 00 00 00 00 00 00 00 00 00  # motion dx -18 dy -6
+    6.379  =  motion next -18 -6
+    6.394  <  02 00 00 ee 8f ff 00 00                                      # mouse: no button down, moved -18 -8
+    6.395  <  11 ff 07 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # controls: all up
+    6.395  =  hold next up

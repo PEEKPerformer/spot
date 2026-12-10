@@ -1,0 +1,40 @@
+# Spot trace 1
+# what: The top button before Spot takes it
+# device: Logitech Spotlight, 046D:B503, over Bluetooth LE
+# firmware: MPO 01.01 build 0032
+# captured: 2026-12-10 with Spot 0.1.0
+# owned: no
+# next and back: typed by the remote
+# features: 0001=01 0003=02 0005=03 1000=06 1a00=09 1b04=07
+# lines: seconds, then < from the remote, > to the remote, * a note, = what Spot made of it
+
+    0.153  *  Click the top button once. Then hold it for two seconds and let go.
+    3.657  <  02 01 00 00 00 00 00 00                                      # mouse: left button down
+    3.717  <  02 00 00 00 00 00 00 00                                      # mouse: no button down
+    5.277  <  02 00 00 01 00 00 00 00                                      # mouse: no button down, moved 1 0
+    5.293  <  02 00 00 01 00 00 00 00                                      # mouse: no button down, moved 1 0
+    5.413  <  02 00 00 01 00 00 00 00                                      # mouse: no button down, moved 1 0
+    5.487  <  02 00 00 00 f0 ff 00 00                                      # mouse: no button down, moved 0 -1
+    5.517  <  02 00 00 00 f0 ff 00 00                                      # mouse: no button down, moved 0 -1
+    6.013  <  02 00 00 01 00 00 00 00                                      # mouse: no button down, moved 1 0
+    6.087  <  02 00 00 01 00 00 00 00                                      # mouse: no button down, moved 1 0
+    6.177  <  02 00 00 03 20 00 00 00                                      # mouse: no button down, moved 3 2
+    6.194  <  02 00 00 04 10 00 00 00                                      # mouse: no button down, moved 4 1
+    6.194  <  02 00 00 04 20 00 00 00                                      # mouse: no button down, moved 4 2
+    6.222  <  02 00 00 04 10 00 00 00                                      # mouse: no button down, moved 4 1
+    6.224  <  02 00 00 04 10 00 00 00                                      # mouse: no button down, moved 4 1
+    6.239  <  02 00 00 03 10 00 00 00                                      # mouse: no button down, moved 3 1
+    6.239  <  02 00 00 04 20 00 00 00                                      # mouse: no button down, moved 4 2
+    6.254  <  02 00 00 03 10 00 00 00                                      # mouse: no button down, moved 3 1
+    6.254  <  02 00 00 02 10 00 00 00                                      # mouse: no button down, moved 2 1
+    6.269  <  02 00 00 01 10 00 00 00                                      # mouse: no button down, moved 1 1
+    6.299  <  02 00 00 00 10 00 00 00                                      # mouse: no button down, moved 0 1
+    6.299  <  02 00 00 ff 0f 00 00 00                                      # mouse: no button down, moved -1 0
+    6.327  <  02 00 00 ff 0f 00 00 00                                      # mouse: no button down, moved -1 0
+    6.329  <  02 00 00 fe 0f 00 00 00                                      # mouse: no button down, moved -2 0
+    6.343  <  02 00 00 fd ff ff 00 00                                      # mouse: no button down, moved -3 -1
+    6.344  <  02 00 00 ee ef ff 00 00                                      # mouse: no button down, moved -18 -2
+    6.372  <  02 00 00 f2 ef ff 00 00                                      # mouse: no button down, moved -14 -2
+    6.374  <  02 00 00 f0 ef ff 00 00                                      # mouse: no button down, moved -16 -2
+    6.389  <  02 00 00 ee ef ff 00 00                                      # mouse: no button down, moved -18 -2
+    6.389  <  02 00 00 d3 9f ff 00 00                                      # mouse: no button down, moved -45 -7

@@ -1,0 +1,19 @@
+# Spot trace 1
+# what: Three vibrations: a 60 ms tap, the usual 232 ms, and one second
+# device: Logitech Spotlight, 046D:B503, over Bluetooth LE
+# firmware: MPO 01.01 build 0032
+# captured: 2026-12-10 with Spot 0.1.0
+# owned: yes
+# next and back: sent to software
+# features: 0001=01 0003=02 0005=03 1000=06 1a00=09 1b04=07
+# lines: seconds, then < from the remote, > to the remote, * a note, = what Spot made of it
+
+    0.153  *  Nothing to do. The remote buzzes three times.
+    0.304  >  11 ff 09 1b 00 3c 3c 00 00 00 00 00 00 00 00 00 00 00 00 00  # vibrate 60 ms at strength 60 of 255
+    0.438  <  11 ff 09 1b 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # vibration accepted
+    0.866  >  11 ff 00 1b 00 00 5a 00 00 00 00 00 00 00 00 00 00 00 00 00  # ping
+    1.157  <  11 ff 00 1b 04 18 5a 00 00 00 00 00 00 00 00 00 00 00 00 00  # ping answered: protocol 4, target software 24
+    1.661  >  11 ff 09 1b 00 e8 80 00 00 00 00 00 00 00 00 00 00 00 00 00  # vibrate 232 ms at strength 128 of 255
+    1.893  <  11 ff 09 1b 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # vibration accepted
+    3.417  >  11 ff 09 1b 03 e8 80 00 00 00 00 00 00 00 00 00 00 00 00 00  # vibrate 1000 ms at strength 128 of 255
+    3.648  <  11 ff 09 1b 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00  # vibration accepted
