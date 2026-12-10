@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spot: what the remote does</title>
+<style>
+  :root { color-scheme: dark; --ink: #f2f2f0; --soft: #9a9ca3; --accent: #ff5a3c; --panel: #17181c; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #0c0d10; color: var(--ink); font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 1000px; margin: 0 auto; padding: 32px 20px 56px; }
+  h1 { font-size: 28px; margin: 0 0 4px; }
+  p.lede { color: var(--soft); margin: 0 0 22px; max-width: 62ch; }
+  a { color: var(--ink); }
+  #stage { width: 100%; background: var(--panel); border-radius: 14px; overflow: hidden; container-type: inline-size; }
+  #screen { position: relative; aspect-ratio: 16 / 9; background: #000; }
+  #screen video, #screen img { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  #strip { display: flex; align-items: center; height: 21.5cqw; }
+  #remote { width: 34cqw; height: 21.5cqw; flex: none; display: block; }
+  #caption { flex: 1; padding-right: 3cqw; transition: opacity .25s; }
+  #caption.idle { opacity: .38; }
+  #do { font-size: 3.5cqw; font-weight: 650; line-height: 1.15; letter-spacing: -0.01em; }
+  #get { font-size: 2.3cqw; color: var(--soft); margin-top: .7cqw; }
+  #get b { color: var(--accent); font-weight: 600; }
+  .rendering main { max-width: none; padding: 0; }
+  .rendering h1, .rendering p, .rendering footer { display: none; }
+  .rendering #stage { border-radius: 0; }
+  footer { color: var(--soft); font-size: 14px; margin-top: 18px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Spot</h1>
+  <p class="lede">A recording of Spot on a slide, with the remote drawn doing what the hand did. The top button points, a double-click changes the style, and holding Back while sweeping goes straight to another slide.</p>
+  <div id="stage">
+    <div id="screen"><video id="video" src="pointer.mp4" muted playsinline loop autoplay></video></div>
+    <div id="strip">
+      <canvas id="remote"></canvas>
+      <div id="caption" class="idle"><div id="do">Spot</div><div id="get">a remote for talks</div></div>
+    </div>
+  </div>
+  <footer>The slides are a stand-in deck. The pointer, the zoom and the slide dial are Spot itself. <a href="https://github.com/PEEKPerformer/spot">Source</a>.</footer>
+</main>
+<script type="module">
+import * as THREE from "./vendor/three.module.min.js";
+
+const rendering = new URLSearchParams(location.search).has("render");
+if (rendering) document.documentElement.classList.add("rendering");
+const timeline = await (await fetch("pointer.json")).json();
+const events = timeline.events, styles = timeline.styles;
+
+// ---- the remote ----
+const canvas = document.getElementById("remote");
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(rendering ? 2 : Math.min(devicePixelRatio, 2));
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(24, 1, 0.1, 100);
+camera.position.set(0, 26, 15);            // above and a little behind the hand
+camera.lookAt(0, 0, 0);
+scene.add(new THREE.HemisphereLight(0xffffff, 0x2a2c34, 1.5));
+const key = new THREE.DirectionalLight(0xffffff, 2.6); key.position.set(-6, 12, 7); scene.add(key);
+const rim = new THREE.DirectionalLight(0xaec2ff, 1.4); rim.position.set(8, 4, -9); scene.add(rim);
+
+// `hand` holds the pose the remote rests in (lying across the strip, tip up and to the
+// right, towards the screen). `remote` inside it takes the motion.
+const hand = new THREE.Group();
+hand.rotation.y = -0.95;
+scene.add(hand);
+const remote = new THREE.Group();
+hand.add(remote);
+// Body: a slim bar with a rounded cross-section and rounded ends. The tip is at -z.
+const W = 2.8, T = 1.15, L = 12.4;
+// The bevel that rounds the ends also swells the sides by its size, so the outline drawn
+// here is that much smaller than the body is to end up.
+const B = 0.4, w = W - 2 * B, t = T - 2 * B, r = t / 2 - 0.01;
+const profile = new THREE.Shape();
+profile.moveTo(-w / 2 + r, -t / 2); profile.lineTo(w / 2 - r, -t / 2);
+profile.absarc(w / 2 - r, -t / 2 + r, r, -Math.PI / 2, 0); profile.lineTo(w / 2, t / 2 - r);
+profile.absarc(w / 2 - r, t / 2 - r, r, 0, Math.PI / 2); profile.lineTo(-w / 2 + r, t / 2);
+profile.absarc(-w / 2 + r, t / 2 - r, r, Math.PI / 2, Math.PI); profile.lineTo(-w / 2, -t / 2 + r);
+profile.absarc(-w / 2 + r, -t / 2 + r, r, Math.PI, Math.PI * 1.5);
+const bodyGeo = new THREE.ExtrudeGeometry(profile, { depth: L - 2 * B, bevelEnabled: true, bevelThickness: B, bevelSize: B, bevelSegments: 10, curveSegments: 20 });
+bodyGeo.translate(0, 0, -(L - 2 * B) / 2);
+remote.add(new THREE.Mesh(bodyGeo, new THREE.MeshStandardMaterial({ color: 0xc3c7cf, roughness: 0.34, metalness: 0.55 })));
+// A dark window at the tip, where the remote "looks" from.
+const tip = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.34, 0.06, 32), new THREE.MeshStandardMaterial({ color: 0x15161a, roughness: 0.3 }));
+tip.rotation.x = Math.PI / 2; tip.position.set(0, 0, -L / 2 - 0.01); remote.add(tip);
+
+function button(z, r) {
+  const g = new THREE.Group();
+  const well = new THREE.Mesh(new THREE.CylinderGeometry(r + 0.13, r + 0.13, 0.05, 56), new THREE.MeshStandardMaterial({ color: 0x70757f, roughness: 0.6, metalness: 0.3 }));
+  well.position.y = T / 2 + 0.005;
+  const cap = new THREE.Mesh(new THREE.CylinderGeometry(r, r * 1.02, 0.22, 56), new THREE.MeshStandardMaterial({ color: 0x23252b, roughness: 0.45, metalness: 0.2, emissive: 0xff5a3c, emissiveIntensity: 0 }));
+  cap.position.y = T / 2 + 0.1;
+  g.add(well, cap);
+  g.position.z = z;
+  remote.add(g);
+  return cap;
+}
+const buttons = { top: button(-3.75, 0.66), next: button(-1.35, 1.02), back: button(1.15, 0.66) };
+const glow = new THREE.PointLight(0xff5a3c, 0, 7); remote.add(glow);
+
+// ---- what the remote is doing at time t ----
+function stateAt(t) {
+  const s = { style: 0, top: false, back: false, doubled: -9, released: -9, dial: null, target: null, yaw: 0, pitch: 0, topSince: 0, backSince: 0 };
+  for (const e of events) {
+    if (e.t > t) break;
+    switch (e.kind) {
+      case "top.down": s.top = true; s.topSince = e.t; break;
+      case "top.up": s.top = false; break;
+      case "double": s.style = (s.style + 1) % styles.length; s.doubled = e.t; break;
+      case "back.down": s.back = true; s.backSince = e.t; break;
+      case "back.up": s.back = false; s.released = e.t; s.target = s.dial; break;
+      case "dial": s.dial = e.n; break;
+      case "move": { const k = Math.exp(-(t - e.t) / 0.32); s.yaw += e.dx * k; s.pitch += e.dy * k; break; }
+    }
+  }
+  return s;
+}
+
+const doEl = document.getElementById("do"), getEl = document.getElementById("get"), capEl = document.getElementById("caption");
+let lastCaption = "";
+function caption(s, t) {
+  let a = null, b = "";
+  if (s.back) { a = "Hold Back and sweep left"; b = `Slide <b>${s.dial}</b>`; }
+  else if (t - s.released < 1.9) { a = "Let go"; b = `Straight to slide <b>${s.target}</b>, no clicking through`; }
+  else if (s.top) { a = "Hold the top button"; b = `<b>${styles[s.style]}</b>`; }
+  else if (t - s.doubled < 1.2) { a = "Double-click"; b = `Next style: <b>${styles[s.style]}</b>`; }
+  capEl.classList.toggle("idle", a === null);
+  if (a !== null && a + b !== lastCaption) { doEl.textContent = a; getEl.innerHTML = b; lastCaption = a + b; }
+}
+
+const squash = (x, limit) => limit * Math.tanh(x / limit);
+function draw(t) {
+  const s = stateAt(t);
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  if (canvas.width !== Math.round(w * renderer.getPixelRatio()) || canvas.height !== Math.round(h * renderer.getPixelRatio())) {
+    renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix();
+  }
+  // Sweeping right swings the tip right; tilting up raises it. A double-click is two quick dips.
+  remote.rotation.set(squash(-s.pitch * 0.006, 0.42), squash(-s.yaw * 0.0042, 0.6), 0);
+  const since = t - s.doubled;
+  const dbl = since >= 0 && since < 0.34 ? (since < 0.1 || (since > 0.17 && since < 0.27)) : false;
+  const press = { top: s.top || dbl, next: false, back: s.back };
+  let lit = 0, at = 0;
+  for (const name in buttons) {
+    const cap = buttons[name], on = press[name];
+    cap.position.y = T / 2 + (on ? 0.03 : 0.1);
+    cap.material.emissiveIntensity = on ? 2.2 : 0;
+    cap.material.color.set(on ? 0x7a2d1e : 0x23252b);
+    if (on) { lit = 1; at = cap.parent.position.z; }
+  }
+  glow.intensity = lit * 9; glow.position.set(0, 1.5, at);
+  caption(s, t);
+  renderer.render(scene, camera);
+}
+
+if (rendering) {
+  // Frame by frame, for making the picture in the README (tools/render.cjs).
+  const video = document.getElementById("video");
+  const img = new Image();
+  video.replaceWith(img);
+  window.renderFrame = async (i, fps) => {
+    img.src = `frames/${String(i + 1).padStart(5, "0")}.jpg`;
+    await img.decode();
+    draw(i / fps);
+  };
+  window.drawAt = draw;
+  window.ready = true;
+} else {
+  const video = document.getElementById("video");
+  const loop = () => { draw(video.currentTime); requestAnimationFrame(loop); };
+  loop();
+}
+</script>
+</body>
+</html>

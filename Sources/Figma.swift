@@ -53,6 +53,14 @@ final class FigmaWatcher: ObservableObject {
 
     func start() { schedule() }
 
+    /// Stand-in values, for showing the interface without Figma (`spot showcase`).
+    func pretend(slide: Int, total: Int, deck: String) {
+        self.slide = slide
+        self.total = total
+        deckName = deck
+        running = true
+    }
+
     func stop() {
         timer?.cancel()
         timer = nil

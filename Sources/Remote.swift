@@ -54,7 +54,9 @@ final class HidPP {
     /// Ordinary keyboard / mouse reports from the remote, report id first.
     var onReport: (([UInt8]) -> Void)?
 
-    init() {
+    /// `offline` never looks for the device: for showing the interface without a remote.
+    init(offline: Bool = false) {
+        guard !offline else { return }
         let match: [String: Any] = [kIOHIDVendorIDKey: Self.vendor, kIOHIDProductIDKey: Self.product]
         IOHIDManagerSetDeviceMatching(manager, match as CFDictionary)
         let ctx = Unmanaged.passUnretained(self).toOpaque()
@@ -208,7 +210,7 @@ struct Buzz {
 }
 
 final class Remote: ObservableObject {
-    let hid = HidPP()
+    let hid: HidPP
     @Published var connected = false
     @Published var battery: Int?
     @Published var charging = false
@@ -235,7 +237,8 @@ final class Remote: ObservableObject {
     private var attempts = 0
     private var lastAttempt = Date.distantPast
 
-    init() {
+    init(offline: Bool = false) {
+        hid = HidPP(offline: offline)
         hid.onConnect = { [unowned self] in self.connect() }
         hid.onDisconnect = { [unowned self] in
             log("Spotlight disconnected")

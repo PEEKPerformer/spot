@@ -201,6 +201,8 @@ final class HUD {
         lastSet = frame
     }
 
+    var windowNumber: Int? { panel?.windowNumber }
+
     func hide() {
         panel?.orderOut(nil)
         panel = nil
@@ -920,7 +922,13 @@ struct ButtonsTab: View {
             Picker("Double-click the top button", selection: $store.settings.doubleClick) {
                 ForEach(DoubleAction.allCases) { Text($0.title).tag($0) }
             }
-            Note("Holding the top button shows the pointer, and a single click of it is a normal mouse click. A double-click swaps that pointer for the zoom lens and back; the zoom shows only while the button is held. While the zoom is selected, holding Next shows it too, and tilting changes its strength.")
+            Note("Holding the top button shows the pointer, and a single click of it is a normal mouse click. "
+                 + (store.settings.doubleClick == .cyclePointer
+                    ? "A double-click steps to the next of the styles ticked in the Pointer tab, and shows its name for a moment. "
+                    : store.settings.doubleClick == .zoomSwap
+                    ? "A double-click swaps that pointer for the zoom lens and back; the zoom shows only while the button is held. "
+                    : "")
+                 + "While a zoom is the style, holding Next shows it too, and tilting changes its strength.")
             Divider().padding(.vertical, 4)
             Slider(value: $store.settings.inkFade, in: 1...15) { Text("Ink fades after \(Int(store.settings.inkFade)) s") }
             Slider(value: $store.settings.inkWidth, in: 2...14) { Text("Ink width") }

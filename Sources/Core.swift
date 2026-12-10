@@ -5,7 +5,10 @@ import Combine
 
 let appLabel = "land.bfer.spot"
 let homeDir = FileManager.default.homeDirectoryForCurrentUser
-let supportDir = homeDir.appendingPathComponent("Library/Application Support/Spot")
+/// Where settings, talks and runs are kept. SPOT_HOME points it somewhere else, which is how
+/// `spot showcase` runs on made-up data without touching the real thing.
+let supportDir = ProcessInfo.processInfo.environment["SPOT_HOME"].map { URL(fileURLWithPath: $0) }
+    ?? homeDir.appendingPathComponent("Library/Application Support/Spot")
 let cacheDir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
 let lockURL = cacheDir.appendingPathComponent("\(appLabel).lock")
 let stateURL = cacheDir.appendingPathComponent("\(appLabel).state")

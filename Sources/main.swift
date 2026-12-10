@@ -104,6 +104,11 @@ case "practice", "record":
     guard args.count == 2, ["on", "off", "always"].contains(args[1]) else { fail("usage: spot record on|off|always") }
     tell("practice.\(args[1])")
 
+case "showcase":
+    // Pictures for the README, on made-up data. See Showcase.swift and shots.sh.
+    guard args.count == 3 else { fail("usage: spot showcase stills|pointer <folder>") }
+    Showcase.run(args[1], args[2])
+
 case "runs":
     // Recorded practice runs, newest last, with what each folder holds.
     let folders = ((try? FileManager.default.contentsOfDirectory(at: runsDir, includingPropertiesForKeys: nil)) ?? [])

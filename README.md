@@ -4,6 +4,12 @@ A menu-bar app for macOS that replaces Logi Options+ for the Logitech Spotlight 
 remote. It paces a talk against the slide you are on, taps the remote when you fall behind,
 and draws its own pointer, zoom and ink over the slides.
 
+![Spot on a slide: laser, spotlight, full zoom, then a jump from slide 14 back to slide 6, with the remote drawn doing what the hand did](docs/demo.gif)
+
+The recording is Spot itself, on an example deck. The remote underneath is drawn from the
+same list of button presses and movements that made the recording
+([docs/index.html](docs/index.html), three.js).
+
 ## What it does
 
 - **Pacing.** Spot reads the current slide number from the Figma desktop app. Give a talk a
@@ -11,6 +17,9 @@ and draws its own pointer, zoom and ink over the slides.
   far ahead or behind you are and how long the current slide has left. If you reach a
   slide late, the remote gives two soft taps as you press Next, never in the middle of a
   slide. At the minutes-left marks you choose it taps out the minutes left.
+- **Slide jump.** "Can you go back to slide 6?" Hold Back and sweep the remote left or right:
+  a dial counts through the slide numbers, with the name of the section each is in. Let go
+  and the deck goes straight there, with no clicking through. Works in Figma's present mode.
 - **Automatic sessions.** Presenting a deck in Figma starts a session. Leaving present mode
   ends it. A talk linked to a deck is picked when you present that deck.
 - **Feedback.** When the talk ends, its clock stops and the session carries on through the
@@ -27,13 +36,11 @@ and draws its own pointer, zoom and ink over the slides.
   styles are experimental: a frame that opens a box on part of the slide and covers the rest,
   a line that leaves one band clear, and a crosshair. The frame fits itself to the figure
   or block of text under the pointer.
-- **Slide jump.** Hold Back and sweep the remote right or left to dial a slide number, then
-  let go to jump there. Works in Figma's present mode.
 - **Time check.** Hold Next for a moment with the remote still, and it taps out the minutes
   left: a long tap for each ten, a medium one for five, a short one for each minute.
-- **Zoom.** Double-click the top button to swap the pointer for the zoom lens, then hold the
-  button to zoom. Hold Next and tilt to change the zoom strength. The zoom shows live video
-  of the screen.
+- **Zoom.** A zoom lens or a full-screen zoom, shown while the top button is held, as live
+  video of the screen. A double-click swaps the pointer for the lens, or steps through the
+  styles you tick. Hold Next and tilt to change the zoom strength.
 - **Ink and blackout.** Hold Next and move to draw. Hold Back to black out the screen.
 - **Cursor.** The cursor is hidden while you present. It comes back while you use the mouse
   or trackpad.
@@ -45,9 +52,36 @@ and draws its own pointer, zoom and ink over the slides.
 Next and Back stay in the remote's built-in arrow-key mode, so slides advance even if Spot is
 not running.
 
+<p>
+  <img src="docs/clock.png" width="330" alt="The clock panel: 11:42 elapsed, 8:18 left, 0:32 behind on slide 10 of 18">
+</p>
+<p>
+  <img src="docs/review.png" width="400" alt="Review of one run: time on each slide against its budget">
+  <img src="docs/trends.png" width="400" alt="Across four runs: which slides run long every time">
+</p>
+
+The pictures are of made-up talks and runs. `./shots.sh` makes them again.
+
+## Status
+
+Spot is one person's tool, used for real talks, and shared as it is.
+
+- It has run on one Logitech Spotlight, over Bluetooth, on one Apple silicon Mac with
+  macOS 27. Nothing else has been tried.
+- Slide numbers come from the Figma desktop app, read through accessibility. With Keynote,
+  PowerPoint or a browser it falls back to counting presses of Next.
+- The cursor is hidden with a private macOS call (`CGSSetConnectionProperty`). A macOS
+  update can break it.
+- While you present, Spot stops the Logi Options+ background agent and starts it again
+  afterwards. Options+ features for your other Logitech devices pause meanwhile.
+- There is no download. You build it, and the build signs it with an identity made on your
+  Mac so that macOS keeps its permissions from one build to the next.
+- It is not affiliated with Logitech or Figma.
+
 ## Requirements
 
-- macOS 13 or later, with the Xcode command-line tools
+- macOS with the Xcode command-line tools. It is built and used on macOS 27; the zoom
+  needs at least macOS 13
 - A Logitech Spotlight paired over Bluetooth (USB receiver mode is not supported)
 - The Figma desktop app, for slide-based pacing. Other apps fall back to counting presses of
   Next, paced against a rehearsal.
@@ -270,6 +304,8 @@ remote.
 | `Sources/Report.swift` | Words to slides, the readable notes, trends across runs |
 | `Sources/Speakers.swift` | Words to voices |
 | `Tests/main.swift` | Tests for the pacing logic |
+| `Sources/Showcase.swift` | Draws the pictures in `docs/` on made-up data (`./shots.sh`) |
+| `docs/index.html`, `tools/render.cjs` | The demo page with the remote in three.js, and the script that turns it into `docs/demo.gif` |
 | `diarize.py` | A second opinion on who is speaking (Python, pyannote) |
 | `Sources/Overlay.swift` | Pointer styles, zoom, ink, blackout, screen capture |
 | `Sources/Panels.swift` | Finds the figure or text block under the pointer |
@@ -281,3 +317,8 @@ remote.
 
 The protocol notes measured on the remote (control ids, report formats, vibration command) are
 in the header comment of `Sources/Remote.swift`.
+
+## License
+
+MIT. See [LICENSE](LICENSE). The demo page carries a copy of three.js in `docs/vendor`,
+under its own MIT license.
