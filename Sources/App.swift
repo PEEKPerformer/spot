@@ -18,6 +18,12 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
     let focus = FocusControl()
     let recorder = Recorder()
     let transcriber = Transcriber()
+    /// Writes traces of the remote's reports (`spot capture`).
+    let tracer = TraceRecorder()
+    /// A capture is running: Spot holds the remote away from Options+ and does not act on
+    /// the buttons, so the trace holds only what the person was asked to do.
+    private var capturing = false
+    private var captureOwns = false
 
     private var item: NSStatusItem!
     private var settingsWindow: NSWindow?
@@ -79,7 +85,12 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
         store.$settings.receive(on: DispatchQueue.main).sink { [unowned self] _ in self.settingsChanged() }.store(in: &bag)
         remote.$connected.receive(on: DispatchQueue.main).sink { [unowned self] _ in self.refresh() }.store(in: &bag)
         // Keep the screen feed warm only while Spot is driving the remote.
-        remote.$owned.receive(on: DispatchQueue.main).sink { [unowned self] owned in self.overlay.live = owned }.store(in: &bag)
+        remote.$owned.receive(on: DispatchQueue.main).sink { [unowned self] owned in
+            self.overlay.live = owned && !self.capturing
+            self.tracer.note("owned: \(owned ? "yes" : "no")")
+        }.store(in: &bag)
+        remote.hid.tap = { [unowned self] bytes, outgoing in self.tracer.report(bytes, outgoing: outgoing) }
+        remote.onDecoded = { [unowned self] what in self.tracer.decoded(what) }
         overlay.onNeedsScreenAccess = { [unowned self] in
             log("zoom needs Screen Recording permission, using the spotlight instead")
             if self.session.active { self.session.notice = "Zoom needs Screen Recording: see Settings, Pointer" }
@@ -254,6 +265,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
 
     private func wireRemote() {
         remote.onClick = { [unowned self] b in
+            if self.capturing { return }
             if self.verbose { log("\(b.rawValue) click") }
             if self.overlay.blackedOut { self.overlay.setBlackout(false) }
             self.overlay.dismissZoom()
@@ -266,6 +278,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
             }
         }
         remote.onHold = { [unowned self] b, down in
+            if self.capturing { return }
             if self.verbose { log("\(b.rawValue) hold \(down ? "down" : "up")") }
             if b == .pointer {
                 if down { self.overlay.pointerDown() } else { self.overlay.pointerUp() }
@@ -276,6 +289,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
             }
         }
         remote.onMotion = { [unowned self] b, dx, dy in
+            if self.capturing { return }
             if b == .pointer {
                 self.overlay.move(dx, dy)
             } else {
@@ -283,6 +297,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
             }
         }
         remote.onDouble = { [unowned self] in
+            if self.capturing { return }
             if self.verbose { log("pointer double-click") }
             // A frame left open is closed by a double-click, before anything else it does.
             if self.overlay.dismissSticky() { return }
@@ -552,6 +567,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
     // MARK: ownership
 
     private var shouldOwn: Bool {
+        if capturing { return captureOwns }
         switch store.settings.ownership {
         case .always: return true
         case .presenting: return session.active
@@ -1072,6 +1088,51 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
         settingsWindow?.makeKeyAndOrderFront(nil)
     }
 
+    // MARK: traces
+
+    /// Hold the remote away from Options+, with its buttons left in their built-in mode, so
+    /// a trace can show the remote as it comes before showing what Spot changes.
+    private func beginCapture() {
+        guard !session.active, !capturing else { return }
+        capturing = true
+        captureOwns = false
+        overlay.live = false
+        log("capture: taking the remote from Logi Options+")
+        OptionsPlus.stop { [weak self] in
+            guard let self = self, self.capturing else { return }
+            if self.remote.owned { self.remote.setOwned(false) } else { self.remote.apply() }
+        }
+    }
+
+    private func endCapture() {
+        guard capturing else { return }
+        tracer.stop()
+        capturing = false
+        captureOwns = false
+        if shouldOwn {
+            updateOwnership()
+        } else {
+            if remote.owned { remote.setOwned(false) }
+            OptionsPlus.restore()
+        }
+        log("capture: done")
+    }
+
+    /// `path` arrives percent-encoded, because commands are split at spaces.
+    private func startTrace(_ path: String, title: String) {
+        guard let plain = path.removingPercentEncoding else { return }
+        let stamp = DateFormatter()
+        stamp.dateFormat = "yyyy-MM-dd"
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+        tracer.start(URL(fileURLWithPath: plain), title: title, header: [
+            ("device", "Logitech Spotlight, 046D:B503, over Bluetooth LE"),
+            ("firmware", remote.firmware.isEmpty ? "unknown" : remote.firmware),
+            ("captured", "\(stamp.string(from: Date())) with Spot \(version)"),
+            ("owned", remote.owned ? "yes" : "no"),
+            ("next and back", remote.navDiverted ? "sent to software" : "typed by the remote"),
+        ], features: remote.hid.known)
+    }
+
     // MARK: commands and hot keys
 
     @objc private func command(_ note: Notification) {
@@ -1090,6 +1151,16 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, AppA
         case "feedback": toggleFeedback()
         case "timecheck": timeCheck()
         case "nudge": testNudge()
+        case "capture.begin": beginCapture()
+        case "capture.own": captureOwns = parts.count > 1 && parts[1] == "on"; updateOwnership()
+        case "capture.describe": remote.describeItself()
+        case "capture.buzz":
+            let kind = parts.count > 1 ? parts[1] : "tap"
+            remote.buzz(kind == "long" ? .long : kind == "short" ? .tick : Buzz(pulses: [], millis: [Buzz.one]))
+        case "capture.end": endCapture()
+        case "trace.start": if parts.count > 1 { startTrace(parts[1], title: parts.dropFirst(2).joined(separator: " ")) }
+        case "trace.note": tracer.note(parts.dropFirst().joined(separator: " "))
+        case "trace.stop": tracer.stop()
         case "jump": if parts.count > 1, let n = Int(parts[1]) { jump(to: n) }
         case "reseat": reseatItem()
         case "menu": popUpMenu()

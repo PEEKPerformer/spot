@@ -177,6 +177,7 @@ The same binary is a command line for the running app:
 ./spot settings               # open the Settings window
 ./spot buzz 3                 # vibrate the remote
 ./spot sim pointer.down       # feed a fake button event, for testing
+./spot capture                # record traces of the remote into ./traces
 ./spot uninstall
 ```
 
@@ -309,6 +310,16 @@ session. Taking over takes about 5 seconds.
 The remote drops its Bluetooth link after about five idle minutes. Spot pings it every 45
 seconds during a session to keep the link up.
 
+## For developers
+
+[PROTOCOL.md](PROTOCOL.md) describes how Spot talks to the remote: the message layout, the
+controls and how to route them to software, the motion reports, the vibration command, and
+what goes wrong with Logi Options+ and with sleep.
+
+`./spot capture` records the remote into a folder of short, readable trace files, one for
+each thing it can do, prompting you to press each button. The tests play every trace in
+`traces/` back through the decoder.
+
 ## Tests
 
 ```sh
@@ -316,8 +327,8 @@ seconds during a session to keep the link up.
 ```
 
 The tests cover the pacing logic (plans, ahead and behind, buzz rules, run records), the
-practice reports (words to slides, voices, the notes, trends) and the panel finder. They run
-on a fake clock and need no remote.
+practice reports (words to slides, voices, the notes, trends), the panel finder and the
+traces. They run on a fake clock and need no remote.
 
 `./shots.sh` makes the pictures in `docs/` again, and `./release.sh` packs the zip for a
 release.
@@ -333,6 +344,7 @@ release.
 | `Sources/Recorder.swift` | Microphone recording, and running the speech-to-text and voice models |
 | `Sources/Report.swift` | Words to slides, the readable notes, trends across runs |
 | `Sources/Speakers.swift` | Words to voices |
+| `Sources/Trace.swift` | Reading and writing traces of the remote's reports |
 | `Tests/main.swift` | Tests for the pacing logic |
 | `Sources/Showcase.swift` | Draws the pictures in `docs/` on made-up data (`./shots.sh`) |
 | `docs/index.html`, `tools/render.cjs` | The demo page with the remote in three.js, and the script that turns it into `docs/demo.gif` |

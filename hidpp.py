@@ -6,7 +6,7 @@ import hid
 
 VID, PID = 0x046D, 0xB503
 LONG = 0x11          # HID++ long report id (20 bytes total)
-SW_ID = 0x0B         # our software id, used to pick our replies out of the stream
+SW_ID = 0x0D         # our software id, used to pick our replies out of the stream (Spot uses 0x0B and 0x0C)
 
 FEATURE_NAMES = {
     0x0000: "Root",

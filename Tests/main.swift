@@ -645,6 +645,67 @@ do {
     check(near(Trends.median([4, 1, 3, 2]), 2.5), "an even count takes the middle pair")
 }
 
+// MARK: traces of the remote
+
+do {
+    // Written by hand from the formats in PROTOCOL.md, not captured from a remote: it tests
+    // the reading and the replay. Real captures in traces/ are played back below.
+    let text = """
+    # Spot trace 1
+    # what: a hand-written example
+    # owned: no
+    # next and back: typed by the remote
+    # features: 0003=03 1000=05 1a00=09 1b04=08
+
+        0.000  *  Press Next once.
+        0.500  <  01 00 4f 00 00 00 00 00
+        0.580  <  01 00 00 00 00 00 00 00
+        1.000  >  11 ff 08 3b 00 d8 33 00 00 00 00 00 00 00 00 00 00 00 00 00      # route control d8
+        1.010  *  owned: yes
+        1.500  <  01 00 4f 00 00 00 00 00
+        1.500  =  click next
+        1.580  <  01 00 00 00 00 00 00 00
+        2.000  <  11 ff 08 00 00 d8 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+        2.000  =  hold pointer down
+        2.010  <  11 ff 08 10 00 0c ff fd 00 00 00 00 00 00 00 00 00 00 00 00
+        2.010  =  motion pointer 12 -3
+        2.500  <  11 ff 08 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+        2.500  =  hold pointer up
+        3.000  <  11 ff 08 00 00 df 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+        3.000  =  double
+        3.100  <  11 ff 08 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+        3.500  <  11 ff 08 3c 00 d8 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+    """
+    let trace = Trace.parse(text)
+    check(trace.features[0x1B04] == 8 && trace.header["owned"] == "no" && trace.lines.count == 18, "a trace's header and lines are read")
+    check(trace.lines[1].bytes == [1, 0, 0x4F, 0, 0, 0, 0, 0] && trace.lines[3].kind == .toRemote && trace.lines[3].bytes.count == 20,
+          "reports are read as bytes, without the reading after the #")
+    let played = Remote.replay(text)
+    check(played.got == played.expected && played.got == ["click next", "hold pointer down", "motion pointer 12 -3", "hold pointer up", "double"],
+          "played back, a trace gives the same events it recorded: nothing before Spot holds the remote, and no answer to another program's request")
+
+    let f = trace.features
+    check(Trace.describe([0x11, 0xFF, 8, 0x00, 0, 0xDA, 0, 0xDF, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], outgoing: false, features: f)
+          == "controls down: da (next hold), df (pointer double-click)", "a button report is put into words")
+    check(Trace.describe([0x11, 0xFF, 9, 0x1B, 0x00, 0x3C, 60, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], outgoing: true, features: f)
+          == "vibrate 60 ms at strength 60 of 255", "a vibration is given in milliseconds")
+    check(Trace.describe([0x11, 0xFF, 8, 0x3B, 0, 0xD8, 0x33, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], outgoing: true, features: f)
+          == "route control d8 (pointer hold), flags 33: sent to software, with raw motion", "a routing request says where the control goes")
+    let secret: [UInt8] = [0x11, 0xFF, 3, 0x0B, 3, 0xDE, 0xAD, 0xBE, 0xEF, 0, 2, 1, 2, 3, 4, 5, 6, 0, 0, 0]
+    check(Trace.masked(secret, outgoing: false, features: f) == [0x11, 0xFF, 3, 0x0B, 3] + [UInt8](repeating: 0, count: 15),
+          "the unit's own id never reaches a trace")
+    let line = Trace.format(TraceLine(t: 2.01, kind: .fromRemote, bytes: trace.lines[10].bytes), features: f)
+    check(Trace.parse(line).lines.first?.bytes == trace.lines[10].bytes && line.hasSuffix("# motion dx 12 dy -3"), "a line written out reads back the same")
+
+    // Every captured trace must still decode to what it decoded to when it was captured.
+    let captured = ((try? FileManager.default.contentsOfDirectory(atPath: "traces")) ?? []).filter { $0.hasSuffix(".txt") }.sorted()
+    for name in captured {
+        guard let body = try? String(contentsOfFile: "traces/" + name, encoding: .utf8) else { continue }
+        let r = Remote.replay(body)
+        check(r.got == r.expected, "traces/\(name) plays back as captured (\(r.expected.count) events)")
+    }
+}
+
 // MARK: saved files
 
 do {

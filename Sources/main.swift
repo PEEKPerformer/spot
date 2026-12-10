@@ -104,6 +104,76 @@ case "practice", "record":
     guard args.count == 2, ["on", "off", "always"].contains(args[1]) else { fail("usage: spot record on|off|always") }
     tell("practice.\(args[1])")
 
+case "tell":
+    // Pass a raw command to the running app, for trying things out.
+    tell(args.dropFirst().joined(separator: " "))
+
+case "capture":
+    // Record what the remote sends, one short file for each thing it can do, for people who
+    // want to study the protocol and for the tests. See PROTOCOL.md.
+    let folder = URL(fileURLWithPath: args.count > 1 ? args[1] : "traces").standardizedFileURL
+    guard appRunning() else { fail("Spot is not running. Start it with: spot install") }
+    do {
+        let h = HidPP()
+        guard h.waitForDevice(2), (try? h.feature(Feature.battery, 0)) != nil else {
+            fail("The remote is asleep or not paired. Press any button on it, then run this again.")
+        }
+    }
+    func pause(_ seconds: Double) { Thread.sleep(forTimeInterval: seconds) }
+    /// One file: start it, say what to do, give the time to do it, close it.
+    func step(_ name: String, _ title: String, _ ask: String, _ seconds: Int, _ commands: [(String, Double)] = []) {
+        let path = folder.appendingPathComponent(name + ".txt").path.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? ""
+        tell("trace.start \(path) \(title)")
+        tell("trace.note \(ask)")
+        print("\n\(name)\n  \(ask)")
+        var used = 0.0
+        for (command, wait) in commands { tell(command); pause(wait); used += wait + 0.15 }
+        for left in stride(from: seconds - Int(used), to: 0, by: -1) {
+            print("  \(left) ", terminator: "\r")
+            fflush(stdout)
+            pause(1)
+        }
+        tell("trace.stop")
+    }
+    print("""
+    This records about a minute and a half of the remote, in twelve short files in
+    \(folder.path)
+
+    While it runs, Logi Options+ is stopped and Spot does not act on the buttons. Until
+    step 4 the top button is still a mouse click and Next and Back still type arrow keys,
+    so keep this window in front and the mouse pointer over it.
+    """)
+    tell("capture.begin")
+    print("\nStopping Logi Options+…")
+    pause(8)
+    step("01-connect", "What Spot asks the remote when it connects, and what the remote says about itself",
+         "Nothing to do.", 6, [("capture.describe", 4)])
+    step("02-next-back-builtin", "Next and Back before Spot takes them: the remote types arrow keys",
+         "Press Next once, then Back once.", 7)
+    step("03-top-button-builtin", "The top button before Spot takes it",
+         "Click the top button once. Then hold it for two seconds and let go.", 9)
+    step("04-take-over", "Spot routes the held buttons and the double-click to itself",
+         "Nothing to do.", 5, [("capture.own on", 3)])
+    step("05-next-back", "Next and Back while Spot holds the remote",
+         "Press Next once, then Back once.", 7)
+    step("06-hold-top", "Holding the top button with the remote still",
+         "Hold the top button for two seconds, keeping the remote still, then let go.", 7)
+    step("07-hold-top-move", "Holding the top button and moving: the pointer",
+         "Hold the top button, draw one slow circle in the air, then let go.", 8)
+    step("08-double-click", "A double-click of the top button",
+         "Double-click the top button.", 5)
+    step("09-hold-next-move", "Holding Next and moving: ink, and the zoom strength",
+         "Hold Next, move the remote up and then down, then let go.", 8)
+    step("10-hold-back-sweep", "Holding Back and sweeping: the slide dial",
+         "Hold Back, sweep the remote left and then right, then let go.", 8)
+    step("11-vibrate", "Three vibrations: a 60 ms tap, the usual 232 ms, and one second",
+         "Nothing to do. The remote buzzes three times.", 7, [("capture.buzz tap", 1.2), ("capture.buzz short", 1.6), ("capture.buzz long", 2.4)])
+    step("12-give-back", "Spot gives the buttons back",
+         "Nothing to do.", 5, [("capture.own off", 3)])
+    tell("capture.end")
+    print("\n\nDone. Logi Options+ is starting again.")
+    print("Read the files before you share them. The unit's own id is blanked, and nothing but the remote's reports is in them.")
+
 case "showcase":
     // Pictures for the README, on made-up data. See Showcase.swift and shots.sh.
     guard args.count == 3 else { fail("usage: spot showcase stills|pointer <folder>") }
@@ -283,6 +353,7 @@ default:
       transcribe [folder] [--whisper|--cohere]
                                    transcribe a run (the latest by default)
       voices [folder]              tell the voices apart in a transcribed run
+      capture [folder]             record traces of the remote, with prompts (default: ./traces)
       buzz [length 0-10] [intensity 0-255]
       battery | status | listen
       sim <event> [dx dy]          feed a fake button event to the running app

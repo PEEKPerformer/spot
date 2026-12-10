@@ -53,6 +53,16 @@ final class HidPP {
     var onEvent: ((UInt8, UInt8, [UInt8]) -> Void)?
     /// Ordinary keyboard / mouse reports from the remote, report id first.
     var onReport: (([UInt8]) -> Void)?
+    /// Every report in either direction, as it goes by (true for one sent to the remote).
+    /// For writing traces.
+    var tap: (([UInt8], Bool) -> Void)?
+    /// Feature ids and the index each has on this device, as far as they have been asked for.
+    var known: [UInt16: UInt8] { features }
+
+    /// Take a report as if the remote had sent it: for playing a trace back.
+    func inject(_ report: [UInt8]) { handle(report) }
+    /// Set the feature indexes without asking a device: for playing a trace back.
+    func learn(_ table: [UInt16: UInt8]) { features = table }
 
     /// `offline` never looks for the device: for showing the interface without a remote.
     init(offline: Bool = false) {
@@ -95,6 +105,7 @@ final class HidPP {
 
     private func handle(_ b: [UInt8]) {
         guard let id = b.first else { return }
+        tap?(b, false)
         guard id == 0x11, b.count >= 7 else {
             onReport?(b)
             return
@@ -123,6 +134,7 @@ final class HidPP {
         msg[2] = feat
         msg[3] = (fn << 4) | Self.swId
         for (i, p) in params.prefix(16).enumerated() { msg[4 + i] = p }
+        tap?(msg, true)
         return IOHIDDeviceSetReport(dev, kIOHIDReportTypeOutput, 0x11, msg, msg.count) == kIOReturnSuccess
     }
 
@@ -216,6 +228,10 @@ final class Remote: ObservableObject {
     @Published var charging = false
     @Published var firmware = ""
     @Published var needsPermission = false
+
+    /// Each thing the reports were taken to mean, in words: "click next", "hold pointer down",
+    /// "motion back -12 3", "double". Traces keep these beside the bytes they came from.
+    var onDecoded: ((String) -> Void)?
 
     /// Whether Spot should be handling the buttons. Applied whenever the remote connects.
     @Published private(set) var owned = false
@@ -372,6 +388,7 @@ final class Remote: ObservableObject {
             guard owned, let h = held else { return }
             let dx = Int(Int16(bitPattern: UInt16(data[0]) << 8 | UInt16(data[1])))
             let dy = Int(Int16(bitPattern: UInt16(data[2]) << 8 | UInt16(data[3])))
+            onDecoded?("motion \(h.rawValue) \(dx) \(dy)")
             onMotion?(h, dx, dy)
         } else if feat == batteryIdx && fn == 0 {
             battery = Int(data[0])
@@ -384,15 +401,16 @@ final class Remote: ObservableObject {
         case Control.pointerHold: hold(.pointer, down)
         case Control.nextHold: hold(.next, down)
         case Control.backHold: hold(.back, down)
-        case Control.nextClick: if down { onClick?(.next) }
-        case Control.backClick: if down { onClick?(.back) }
-        case Control.pointerDouble: if down { onDouble?() }
+        case Control.nextClick: if down { onDecoded?("click next"); onClick?(.next) }
+        case Control.backClick: if down { onDecoded?("click back"); onClick?(.back) }
+        case Control.pointerDouble: if down { onDecoded?("double"); onDouble?() }
         default: break
         }
     }
 
     private func hold(_ b: RemoteButton, _ down: Bool) {
         if down { held = b } else if held == b { held = nil }
+        onDecoded?("hold \(b.rawValue) \(down ? "down" : "up")")
         onHold?(b, down)
     }
 
@@ -404,8 +422,52 @@ final class Remote: ObservableObject {
         let fresh = now.subtracting(keys)
         keys = now
         guard owned, !navDiverted else { return }
-        if fresh.contains(0x4F) { onClick?(.next) }
-        if fresh.contains(0x50) { onClick?(.back) }
+        if fresh.contains(0x4F) { onDecoded?("click next"); onClick?(.next) }
+        if fresh.contains(0x50) { onDecoded?("click back"); onClick?(.back) }
+    }
+
+    // MARK: traces
+
+    /// Ask the remote the questions Spot asks when it connects, and a few more that describe
+    /// it (how many controls it has, and what each is), so that the answers land in a trace.
+    func describeItself() {
+        guard hid.connected else { return }
+        for id in [Feature.firmware, Feature.battery, Feature.presenter, Feature.reprog] {
+            _ = try? hid.call(0, 0, [UInt8(id >> 8), UInt8(id & 0xFF)])
+        }
+        readBattery()
+        readFirmware()
+        guard let reprog = reprogIdx, let count = try? hid.call(reprog, 0)[0] else { return }
+        for i in 0..<count { _ = try? hid.call(reprog, 1, [i]) }
+        for cid in [Control.pointerHold, Control.nextClick, Control.nextHold, Control.backClick, Control.backHold, Control.pointerDouble] {
+            _ = try? hid.call(reprog, 2, [0, UInt8(cid)])
+        }
+    }
+
+    /// Play a trace back through the decoder, with no remote. Returns what the trace says
+    /// Spot made of the reports when it was captured, and what it makes of them now.
+    static func replay(_ text: String) -> (expected: [String], got: [String]) {
+        let trace = Trace.parse(text)
+        let remote = Remote(offline: true)
+        remote.hid.learn(trace.features)
+        remote.reprogIdx = trace.features[Feature.reprog]
+        remote.batteryIdx = trace.features[Feature.battery]
+        remote.owned = trace.header["owned"] == "yes"
+        remote.navDiverted = trace.header["next and back"] == "sent to software"
+        var got: [String] = []
+        remote.onDecoded = { got.append($0) }
+        var expected: [String] = []
+        for line in trace.lines {
+            switch line.kind {
+            case .fromRemote: remote.hid.inject(line.bytes)
+            case .decoded: expected.append(line.text)
+            case .note:
+                if line.text == "owned: yes" { remote.owned = true }
+                if line.text == "owned: no" { remote.owned = false; remote.release() }
+            case .toRemote: break
+            }
+        }
+        return (expected, got)
     }
 
     /// Feed a button event in from the command line, for testing without the hardware.
