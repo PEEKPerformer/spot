@@ -188,6 +188,10 @@ button is pressed. Spot sends a ping every 45 seconds while it holds the remote 
 of the Root feature), which keeps the link up, and treats any report from the remote as a
 sign that it is awake and needs its routing written again.
 
+Just after it wakes, the remote does not answer every request. Twice, one of the three
+feature indexes Spot asks for on connecting got no answer. Ask again before deciding that a
+feature is missing.
+
 Every listener sees every message. A second program that asks for the battery level makes a
 reply appear in the first program's input. Check the software id before taking a reply as
 yours.

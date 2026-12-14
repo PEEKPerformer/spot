@@ -23,6 +23,9 @@ final class Twin {
     /// Where the twin sends its reports: the answers to requests, and what a press produces.
     var send: (([UInt8]) -> Void)?
 
+    /// Requests the twin is to let pass unheard, as when the remote's answer is lost.
+    var deaf: (([UInt8]) -> Bool)?
+
     /// Feature id to index, as on the unit that was recorded.
     private(set) var features: [UInt16: UInt8] = [:]
     /// How each control is routed, as function 2 reads it back: 0x01 sent to software, 0x10
@@ -84,7 +87,7 @@ final class Twin {
 
     /// Take a request as the remote would, and send what the remote would answer.
     func take(_ q: [UInt8]) {
-        guard q.count == 20, q[0] == 0x11 else { return }
+        guard q.count == 20, q[0] == 0x11, deaf?(q) != true else { return }
         let fn = q[3] >> 4, control = UInt16(q[4]) << 8 | UInt16(q[5])
         var answer: [UInt8]?
         if q[2] == features[0x1B04], fn == 3, routable.contains(control) {

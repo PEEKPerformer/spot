@@ -785,6 +785,21 @@ do {
         check(twin.unanswered.isEmpty, "Spot asked the twin nothing the remote was not recorded answering")
         _ = try? remote.hid.call(0, 0, [0x18, 0x15])
         check(twin.unanswered.count == 1, "a question the remote was never recorded answering gets no answer from the twin")
+
+        // The remote does not always answer just after it wakes. Here it says nothing the
+        // first time it is asked where the vibration feature is.
+        let sleepy = Twin(traces: twin.traces)
+        var lost = 0
+        sleepy.deaf = { q in
+            guard lost == 0, q[2] == 0, q[3] >> 4 == 0, q[4] == 0x1A, q[5] == 0x00 else { return false }
+            lost += 1
+            return true
+        }
+        let late = Remote(twin: sleepy)
+        late.buzz(.tick)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+        check(late.connected && lost == 1 && sleepy.vibrations.count == 1 && sleepy.vibrations[0].ms == 232,
+              "a vibration still goes out when the remote gave no answer about that feature on connecting")
     }
 }
 

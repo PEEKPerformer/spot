@@ -343,8 +343,16 @@ final class Remote: ObservableObject {
         keys = []
     }
 
+    /// The index of a feature, asked for again if the remote gave no answer about it when
+    /// it connected. One lost answer then would otherwise cost the vibration, or the battery
+    /// level, for as long as the link lasts.
+    private func index(_ stored: inout UInt8?, _ id: UInt16) -> UInt8? {
+        if stored == nil, connected { stored = try? hid.index(of: id) }
+        return stored
+    }
+
     func readBattery() {
-        guard let idx = batteryIdx, let r = try? hid.call(idx, 0) else { return }
+        guard let idx = index(&batteryIdx, Feature.battery), let r = try? hid.call(idx, 0) else { return }
         battery = Int(r[0])
         charging = (1...4).contains(r[2])
     }
@@ -529,7 +537,7 @@ final class Remote: ObservableObject {
     // MARK: output
 
     func buzz(_ pattern: Buzz) {
-        guard let idx = presenterIdx else { return }
+        guard let idx = index(&presenterIdx, Feature.presenter) else { return }
         var t = 0.0
         if let taps = pattern.millis {
             // The two bytes before the strength are the pulse length in milliseconds (the
