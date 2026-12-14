@@ -131,7 +131,8 @@ Root feature for yours.)
 
 A click is a press and a release 45 to 60 ms apart, whichever button it is and whichever way
 it is reported: as a key, a mouse button or a control. The remote tells a click from a hold
-itself. A held Next or Back never types its arrow first. A double-click of the top button,
+itself. A held Next or Back never types its arrow first, and with no software running it
+sends nothing at all (`04-hold-next-back-builtin`). A double-click of the top button,
 once `0xDF` is sent to software, arrives as `0xDF` alone, with no mouse clicks, while a
 single click is still a mouse click.
 
